@@ -16,6 +16,25 @@
 
 Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run long inference batches for hours. When a batch heats the machine past its limit, the machine can cut its own power, and the batch, its data and sometimes the filesystem go with it. heatguard sits outside the workload and stops it first.
 
+## ✨ What it gives you
+
+| | feature | command or setting |
+|---|---|---|
+| 1 | run any batch under thermal protection, without changing it | `heatguard run --settings FILE -- CMD` |
+| 2 | stop before the machine overheats, wait for it to cool, start again | `stop_c`, `resume_max_c`, `start_max_c` |
+| 3 | the job stops if the watchdog dies or hangs | automatic (keeper, systemd scope) |
+| 4 | recovery after a crash, before any new work | automatic on restart |
+| 5 | one watchdog per machine | automatic (kernel lock) |
+| 6 | see the state and whether the watchdog is alive | `heatguard status` |
+| 7 | continue after a pause, or end the batch | `heatguard resume`, `heatguard cancel` |
+| 8 | check what the sensors report | `heatguard probe` |
+| 9 | a plain reason for every pause, with what to do | `pause_reason` in `status`; [User guide](docs/USER_GUIDE.md#5-why-did-it-pause) |
+| 10 | a record that survives a power cut | `state.json`, `events.jsonl` |
+| 11 | pause for a person when the machine keeps running hot | `escalation_stops`, `restart_ceiling` |
+| 12 | your own temperature source in about 20 lines | `sensor_source: module:Class`; [Developer guide](docs/DEVELOPER_GUIDE.md#4-write-a-sensor-source) |
+| 13 | use it from a platform: refuse work when nothing is watching | heartbeat file and event log |
+| 14 | crash tests on your own machine, no GPU work | `bash validation/acceptance.sh` |
+
 ## 🛡️ What it promises
 
 | | promise | how |

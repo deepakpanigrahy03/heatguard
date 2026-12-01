@@ -1,0 +1,39 @@
+{
+  "tick_s": 1.0,
+  "log_every_s": 30.0,
+  "state_dir": null,
+  "run_dir": null,
+  "lock_path": null,
+  "session_id": null,
+  "restart_command": null,
+
+  "sensor_source": null,
+  "sensor_source_options": {},
+  "sensor_source_path": null,
+  "required_sensors": [],
+  "sensor_loss_s": null,
+
+  "start_max_c": null,
+  "start_hold_s": null,
+  "stop_c": null,
+  "stop_hits": null,
+  "resume_max_c": null,
+  "resume_hold_s": null,
+
+  "escalation_stops": null,
+  "escalation_window_s": null,
+  "restart_ceiling": null,
+
+  "stop_grace_s": 10.0,
+  "idle_placeholder_wait_s": 30.0,
+  "test_mode": false,
+
+  "use_systemd_scope": "auto",
+  "scope_ready_timeout_s": 5.0,
+  "keeper_stale_s": 5.0,
+  "keeper_poll_s": 0.5,
+  "heartbeat_stale_s": 3.0,
+
+  "recovery_auto_resume": false,
+  "recovery_on_survivor": "stop"
+}

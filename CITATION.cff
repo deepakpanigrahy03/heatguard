@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use heatguard, please cite the software as below."
+title: "heatguard: thermal safety for long AI workloads"
+version: 0.1.0
+date-released: '2026-12-01'
+license: MIT
+repository-code: "https://github.com/deepakpanigrahy03/heatguard"
+keywords:
+  - thermal
+  - watchdog
+  - gpu
+  - gb10
+  - dgx-spark
+  - llm-inference
+  - energy
+authors:
+  - family-names: Panigrahy
+    given-names: Deepak
+    affiliation: "MANTRA Labs; Texas A&M University"
+    email: deepakp@tamu.edu
+  - family-names: Kota
+    given-names: Sirisha
+    affiliation: "The Himalayan Foundation Research Division"

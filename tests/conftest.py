@@ -1,0 +1,133 @@
+"""Shared test helpers: settings in a temp folder, a fake launcher, a ready watchdog."""
+
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "python"))
+
+from heatguard.clock import FakeClock  # noqa: E402
+from heatguard.idle import PlaceholderIdleVerifier  # noqa: E402
+from heatguard.sensors import FakeSensorSource  # noqa: E402
+from heatguard.settings import load_settings  # noqa: E402
+from heatguard.watchdog import Watchdog  # noqa: E402
+from heatguard.workload import WorkloadHandle  # noqa: E402
+
+
+def make_settings(tmp_path, **extra):
+    """Valid settings with every file inside tmp_path; short holds for speed."""
+    values = {
+        "sensor_source": "heatguard.sensors:FakeSensorSource", "sensor_loss_s": 3.0,
+        "start_max_c": 53.0, "start_hold_s": 30.0, "stop_c": 92.0, "stop_hits": 2,
+        "resume_max_c": 70.0, "resume_hold_s": 60.0, "escalation_stops": 3,
+        "escalation_window_s": 3600.0, "restart_ceiling": 200,
+        "state_dir": str(tmp_path / "state"), "run_dir": str(tmp_path / "run"),
+        "lock_path": str(tmp_path / "heatguard.lock"), "idle_placeholder_wait_s": 5.0,
+        "stop_grace_s": 10.0, "use_systemd_scope": "never",
+    }
+    values.update(extra)
+    return load_settings(env={}, overrides=["%s=%s" % (k, _json(v)) for k, v in values.items()])
+
+
+def _json(v):
+    import json
+    return json.dumps(v)
+
+
+class FakeLauncher(object):
+    """In-memory workloads: tests decide when they exit or die."""
+
+    supervision = "process_group_only"
+
+    def __init__(self):
+        self.launched = []
+        self.alive_set = set()
+        self.exit_codes = {}
+        self.stubborn = set()  # ignore SIGTERM, die only on kill
+        self.terminated, self.killed = [], []
+
+    def launch(self, command, run_index):
+        pid = 5000 + len(self.launched)
+        self.launched.append(list(command))
+        self.alive_set.add(pid)
+        return WorkloadHandle(list(command), pid, 1, self.supervision)
+
+    def poll_exit(self, handle):
+        return self.exit_codes.get(handle.leader_pid)
+
+    def members(self, handle):
+        return [handle.leader_pid] if handle.leader_pid in self.alive_set else []
+
+    def alive(self, handle):
+        return handle.leader_pid in self.alive_set
+
+    def terminate(self, handle):
+        self.terminated.append(handle.leader_pid)
+        if handle.leader_pid not in self.stubborn:
+            self.alive_set.discard(handle.leader_pid)
+
+    def kill(self, handle):
+        self.killed.append(handle.leader_pid)
+        self.alive_set.discard(handle.leader_pid)
+
+    def finish(self, pid, code):
+        """The workload exits on its own."""
+        self.alive_set.discard(pid)
+        self.exit_codes[pid] = code
+
+
+class Rig(object):
+    """A watchdog with fake parts, plus helpers to drive time."""
+
+    def __init__(self, tmp_path, **extra):
+        self.clock = FakeClock()
+        self.settings = make_settings(tmp_path, **extra)
+        self.sensors = FakeSensorSource({"temp_c": 45.0})
+        self.sensors.clock = self.clock
+        self.launcher = FakeLauncher()
+        self.idle = PlaceholderIdleVerifier(self.settings["idle_placeholder_wait_s"])
+        self.dog = Watchdog(self.settings, ["work"], self.sensors, self.launcher, self.idle, self.clock)
+
+    def run_for(self, seconds, step=1.0):
+        """Tick once per step for the given time."""
+        t = 0.0
+        while t < seconds:
+            self.dog.tick()
+            self.clock.advance(step)
+            t += step
+
+    def until(self, state, limit=1000):
+        """Tick until the state is reached; fail after limit ticks."""
+        for _ in range(limit):
+            if self.dog.state is state:
+                return
+            self.dog.tick()
+            self.clock.advance(1.0)
+        raise AssertionError("never reached %s, stuck in %s" % (state, self.dog.state))
+
+    def events(self):
+        import json
+        with open(self.dog.paths["events"]) as f:
+            return [json.loads(line) for line in f]
+
+
+@pytest.fixture
+def rig(tmp_path):
+    r = Rig(tmp_path)
+    yield r
+    r.dog.lock.release()
+
+
+@pytest.fixture
+def rig_factory(tmp_path):
+    made = []
+
+    def build(**extra):
+        r = Rig(tmp_path, **extra)
+        made.append(r)
+        return r
+    yield build
+    for r in made:
+        r.dog.lock.release()

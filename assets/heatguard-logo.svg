@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="t d">
+  <title id="t">heatguard</title>
+  <desc id="d">A shield whose colour runs from cool teal to hot red; a temperature trace rises toward a dashed limit, is held flat beneath it, then falls back to cool.</desc>
+  <defs>
+    <linearGradient id="heat" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#14B8A6"/>
+      <stop offset="0.45" stop-color="#22C1A0"/>
+      <stop offset="0.68" stop-color="#F5A524"/>
+      <stop offset="0.88" stop-color="#EF4136"/>
+      <stop offset="1" stop-color="#E5302F"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#162033"/>
+      <stop offset="1" stop-color="#0B111D"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="shieldClip">
+      <path d="M256 70 L404 122 V246 C404 352 340 420 256 452 C172 420 108 352 108 246 V122 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- tile -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#tile)"/>
+
+  <!-- shield body -->
+  <path d="M256 70 L404 122 V246 C404 352 340 420 256 452 C172 420 108 352 108 246 V122 Z" fill="url(#heat)"/>
+  <rect x="108" y="70" width="296" height="200" fill="url(#sheen)" clip-path="url(#shieldClip)"/>
+
+  <!-- the limit the guard holds -->
+  <line x1="138" y1="190" x2="374" y2="190" stroke="#0B111D" stroke-opacity="0.55" stroke-width="10"
+        stroke-linecap="round" stroke-dasharray="4 22"/>
+
+  <!-- temperature trace: rises, is held flat under the limit, falls back to cool -->
+  <path d="M156 330 L184 330 L208 278 L228 306 L254 214 L300 214 L320 298 L334 272 L348 330 L360 330"
+        fill="none" stroke="#0B111D" stroke-opacity="0.35" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"
+        clip-path="url(#shieldClip)"/>
+  <path d="M156 330 L184 330 L208 278 L228 306 L254 214 L300 214 L320 298 L334 272 L348 330 L360 330"
+        fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"
+        clip-path="url(#shieldClip)"/>
+</svg>

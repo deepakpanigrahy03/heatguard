@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "heatguard"
+version = "0.1.0"
+description = "Thermal safety for long AI workloads: a crash-safe watchdog that stops, verifies, cools and resumes"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [
+  {name = "Deepak Panigrahy", email = "deepakp@tamu.edu"},
+  {name = "Sirisha Kota"},
+]
+maintainers = [{name = "Deepak Panigrahy", email = "deepakp@tamu.edu"}]
+keywords = ["thermal", "watchdog", "gpu", "gb10", "dgx-spark", "llm", "inference", "energy",
+            "temperature", "supervisor", "safety"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: System :: Monitoring",
+  "Topic :: System :: Hardware",
+]
+dependencies = []          # standard library only
+
+[project.optional-dependencies]
+yaml = ["PyYAML"]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/deepakpanigrahy03/heatguard"
+Source = "https://github.com/deepakpanigrahy03/heatguard"
+Issues = "https://github.com/deepakpanigrahy03/heatguard/issues"
+Changelog = "https://github.com/deepakpanigrahy03/heatguard/blob/main/CHANGELOG.md"
+
+[project.scripts]
+heatguard = "heatguard.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["heatguard*"]
+
+[tool.setuptools.package-data]
+heatguard = ["defaults.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

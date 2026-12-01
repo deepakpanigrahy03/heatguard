@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="bt bd">
+  <title id="bt">heatguard</title>
+  <desc id="bd">heatguard: thermal safety for long AI workloads. A shield holds a temperature trace beneath a limit.</desc>
+  <defs>
+    <linearGradient id="heat" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#14B8A6"/>
+      <stop offset="0.45" stop-color="#22C1A0"/>
+      <stop offset="0.68" stop-color="#F5A524"/>
+      <stop offset="0.88" stop-color="#EF4136"/>
+      <stop offset="1" stop-color="#E5302F"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#162033"/>
+      <stop offset="1" stop-color="#0B111D"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="shieldClip">
+      <path d="M256 70 L404 122 V246 C404 352 340 420 256 452 C172 420 108 352 108 246 V122 Z"/>
+    </clipPath>
+  
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0B111D"/>
+      <stop offset="1" stop-color="#162033"/>
+    </linearGradient>
+    <linearGradient id="trace" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#14B8A6" stop-opacity="0.15"/>
+      <stop offset="0.35" stop-color="#14B8A6" stop-opacity="0.55"/>
+      <stop offset="0.7" stop-color="#F5A524" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#EF4136" stop-opacity="0.4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="320" rx="28" fill="url(#bg)"/>
+  <!-- faint trace across the banner, held flat under a limit -->
+  <line x1="880" y1="92" x2="1236" y2="92" stroke="#EF4136" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="3 12"/>
+  <path d="M880 248 L940 248 L966 206 L986 228 L1022 150 L1044 172 L1072 104 L1140 104 L1166 196 L1184 172 L1208 236 L1236 236"
+        fill="none" stroke="url(#trace)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(36 22) scale(0.54)">
+
+  <!-- tile -->
+  
+
+  <!-- shield body -->
+  <path d="M256 70 L404 122 V246 C404 352 340 420 256 452 C172 420 108 352 108 246 V122 Z" fill="url(#heat)"/>
+  <rect x="108" y="70" width="296" height="200" fill="url(#sheen)" clip-path="url(#shieldClip)"/>
+
+  <!-- the limit the guard holds -->
+  <line x1="138" y1="190" x2="374" y2="190" stroke="#0B111D" stroke-opacity="0.55" stroke-width="10"
+        stroke-linecap="round" stroke-dasharray="4 22"/>
+
+  <!-- temperature trace: rises, is held flat under the limit, falls back to cool -->
+  <path d="M156 330 L184 330 L208 278 L228 306 L254 214 L300 214 L320 298 L334 272 L348 330 L360 330"
+        fill="none" stroke="#0B111D" stroke-opacity="0.35" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"
+        clip-path="url(#shieldClip)"/>
+  <path d="M156 330 L184 330 L208 278 L228 306 L254 214 L300 214 L320 298 L334 272 L348 330 L360 330"
+        fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"
+        clip-path="url(#shieldClip)"/>
+</g>
+  <text x="340" y="160" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif"
+        font-size="92" font-weight="700" letter-spacing="-2" fill="#F8FAFC">heat<tspan fill="#F5A524">guard</tspan></text>
+  <text x="344" y="210" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif"
+        font-size="30" font-weight="500" fill="#CBD5E1">Thermal safety for long AI workloads</text>
+  <text x="344" y="252" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif"
+        font-size="21" font-weight="400" letter-spacing="1.5" fill="#64748B">STOP  ·  VERIFY  ·  COOL  ·  RESUME</text>
+</svg>

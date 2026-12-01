@@ -1,0 +1,31 @@
+# Example systemd user unit for the heatguard watchdog.
+#
+# A user unit needs no root. To keep it running after you log out, the user
+# needs "linger" (loginctl enable-linger <user>, which may ask for an admin).
+#
+# Restart=on-failure restarts a crashed watchdog. On restart it finds the
+# previous state, stops any surviving workload, and waits in PAUSED_ALERT for
+# "heatguard resume" (it never resumes work by itself after a crash).
+#
+# Install (example):
+#   mkdir -p ~/.config/systemd/user
+#   mv heatguard.service ~/.config/systemd/user/
+#   edit WorkingDirectory, --settings and the workload command below to match your machine
+#   systemctl --user daemon-reload && systemctl --user start heatguard
+
+[Unit]
+Description=heatguard thermal watchdog
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/heatguard
+ExecStart=%h/heatguard/.venv/bin/heatguard run --settings examples/gb10_with_alems.json -- your workload command
+Restart=on-failure
+RestartSec=5
+# Stopping the service sends SIGTERM: the watchdog stops the workload, then exits.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

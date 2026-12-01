@@ -1,0 +1,22 @@
+{
+  "sensor_source": "heatguard.sensors:FileSensorSource",
+  "sensor_source_options": {"path": "/tmp/heatguard-acceptance/temp_c", "sensor": "test_file"},
+  "sensor_loss_s": 3.0,
+  "state_dir": "/tmp/heatguard-acceptance/state",
+  "run_dir": "/tmp/heatguard-acceptance/run",
+  "lock_path": "/tmp/heatguard-acceptance/heatguard.lock",
+
+  "start_max_c": 53.0,
+  "start_hold_s": 3.0,
+  "stop_c": 92.0,
+  "stop_hits": 2,
+  "resume_max_c": 70.0,
+  "resume_hold_s": 3.0,
+
+  "escalation_stops": 3,
+  "escalation_window_s": 3600.0,
+  "restart_ceiling": 200,
+  "idle_placeholder_wait_s": 3.0,
+  "stop_grace_s": 5.0,
+  "log_every_s": 5.0
+}

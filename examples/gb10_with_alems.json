@@ -1,0 +1,17 @@
+{
+  "sensor_source": "alems_sensor_limit:AlemsSensorLimitSource",
+  "sensor_source_path": "integrations",
+  "sensor_source_options": {"repo_root": "../alems-platform", "settings_file": "config/app_settings.yaml"},
+  "sensor_loss_s": 3.0,
+
+  "start_max_c": 53.0,
+  "start_hold_s": 30.0,
+  "stop_c": 92.0,
+  "stop_hits": 2,
+  "resume_max_c": 70.0,
+  "resume_hold_s": 60.0,
+
+  "escalation_stops": 3,
+  "escalation_window_s": 3600.0,
+  "restart_ceiling": 200
+}

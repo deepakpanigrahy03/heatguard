@@ -1,0 +1,115 @@
+<p align="center">
+  <img src="assets/heatguard-banner.svg" alt="heatguard: thermal safety for long AI workloads" width="100%">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-blue.svg">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-informational.svg">
+  <img alt="Dependencies: none" src="https://img.shields.io/badge/dependencies-none-brightgreen.svg">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange.svg">
+</p>
+
+# heatguard
+
+**A watchdog that keeps a machine thermally safe while a long AI workload runs: it starts the work, watches every temperature sensor every second, stops the work before the machine gets too hot, waits for it to cool, and starts it again.**
+
+Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run long inference batches for hours. When a batch heats the machine past its limit, the machine can cut its own power, and the batch, its data and sometimes the filesystem go with it. heatguard sits outside the workload and stops it first.
+
+## 🛡️ What it promises
+
+| | promise | how |
+|---|---|---|
+| 1 | **No unmonitored work.** If the watchdog dies or hangs, the work stops too. | A small keeper process sits with the workload and stops it when the watchdog's heartbeat stops. On Linux the work also runs in a systemd scope, whose process list catches everything it started. |
+| 2 | **One watchdog per machine.** | A kernel file lock. A lock left by a watchdog that died is reported, and recovery runs before any work. |
+| 3 | **Recovery before work.** | A restarted watchdog reads its state file, stops anything the old one left running, and waits for a person. It never resumes by itself after a crash. |
+| 4 | **A sensor that comes back does not restart work.** | Losing a sensor stops the work and pauses. Resuming needs the machine to cool first, then to stay cool for the start time. |
+| 5 | **Time cannot be fooled.** | Every wait uses the monotonic clock, which only moves forward. Changing the date never shortens a cool-down. |
+| 6 | **Survives a power cut.** | State is written atomically and flushed to disk; every event is appended and flushed at once. |
+
+## 🚀 Start
+
+heatguard is not on PyPI yet. From a clone:
+
+```bash
+git clone https://github.com/deepakpanigrahy03/heatguard
+cd heatguard
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e '.[test]'
+python -m pytest                      # no hardware needed, about 15 seconds
+bash validation/acceptance.sh         # the crash tests on this machine, about 3 minutes, no GPU
+```
+
+Run a workload under the watchdog:
+
+```bash
+heatguard run --settings my_settings.json -- python my_batch.py
+```
+
+## 🧭 Commands
+
+| | command | what it does |
+|---|---|---|
+| 1 | `heatguard run --settings FILE -- CMD` | run CMD under the watchdog until it finishes or is cancelled |
+| 2 | `heatguard status --settings FILE` | the current state and whether the watchdog's heartbeat is fresh |
+| 3 | `heatguard resume --settings FILE` | let a paused watchdog continue (it still waits for the cool-down and start rules) |
+| 4 | `heatguard cancel --settings FILE` | stop the workload and end the batch |
+| 5 | `heatguard probe --settings FILE` | read every sensor once and print what it sees |
+
+Any setting can be overridden: `--set stop_c=90` or the environment variable `HEATGUARD_STOP_C=90`.
+
+## 🔁 States
+
+```
+WAIT_START ──start rule──▶ RUNNING ──too hot──▶ STOPPING ──▶ VERIFY_IDLE ──▶ COOLING ──cool──▶ WAIT_START
+                              │                                   │
+                              └──finished──▶ DONE                 └── not sure the work stopped ──▶ PAUSED_ALERT
+```
+
+Any state can go to `PAUSED_ALERT` (a person must look) or `CANCELLED`, always after the workload has stopped. Too many stops in an hour, a lost sensor, a crash recovery or the restart limit all end in `PAUSED_ALERT`, and the restart limit never overrides it.
+
+## ⚙️ Settings
+
+A settings file (JSON, or YAML with PyYAML installed) gives the thermal values. They have **no defaults**: without them heatguard refuses to start.
+
+| setting | meaning |
+|---|---|
+| `sensor_source` | where temperatures come from, as `module:Class` |
+| `start_max_c`, `start_hold_s` | start only after the hottest sensor stays at or below this for this long |
+| `stop_c`, `stop_hits` | stop when the hottest sensor is at or above this on this many readings in a row |
+| `resume_max_c`, `resume_hold_s` | after a stop, cool to this and stay there this long |
+| `sensor_loss_s` | no valid reading for this long counts as a lost sensor |
+| `escalation_stops`, `escalation_window_s` | this many stops in this window: pause for a person |
+| `restart_ceiling` | the most restarts in one batch |
+
+Examples: [examples/acceptance.json](examples/acceptance.json) (a temperature in a text file, for tests) and [examples/gb10_with_alems.json](examples/gb10_with_alems.json) (GB10 sensors through the A-LEMS reader). The GB10 values were measured on one machine after cleaning its air intake: they are provisional operating values for that machine, **not a vendor specification and not a guaranteed safe limit**.
+
+## 📁 Files it writes
+
+| file | where | content |
+|---|---|---|
+| `state.json` | `state_dir` (disk) | current state, workload identity, restart count |
+| `events.jsonl` | `state_dir` | one event per line, with watchdog id and sequence number |
+| `keeper_events.jsonl` | `state_dir` | what the keeper did |
+| `heartbeat.json` | `run_dir` (memory) | a counter and the time, rewritten every second |
+
+## 🧪 Status of this release (0.1.0)
+
+This is the crash-safe core. Still to come, in this order:
+
+1. **Verified stopping.** Confirm that the heat source really stopped (for example, that a model server stopped generating), not only that the client exited. Until then every stop ends in `PAUSED_ALERT` and waits for `heatguard resume`.
+2. **Sensors and profiles** per platform (`heatguard-gb10` first), with a rate-of-rise rule.
+3. **Durable recording** for joining with energy data.
+4. **Calibration** and a validation gate per platform.
+
+## 📦 Requirements
+
+Linux, Python 3.9 or newer, no other packages. A systemd user session is used when present. macOS runs the core but has no sensor backend yet.
+
+## 📖 Cite
+
+See [CITATION.cff](CITATION.cff).
+
+## License
+
+MIT. Copyright (c) 2026 MANTRA Labs.

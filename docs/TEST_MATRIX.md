@@ -1,0 +1,47 @@
+# Test matrix: what has been tested, where
+
+Every feature, every machine. Please help fill the gaps: run the commands on your machine and send the result (see "Report your results" below).
+
+Legend: ✅ passed · ❌ failed · ⬜ not yet tested · — not applicable
+
+## Machines
+| id | machine | supervision mode | date | version |
+|---|---|---|---|---|
+| GN100 | Acer Veriton GN100 (NVIDIA GB10), Linux, with desktop | systemd_scope | 2026-12-01 | 0.1.0 |
+| SPARK | NVIDIA DGX Spark (GB10), Linux | systemd_scope | 2026-12-01 | 0.1.0 |
+| DEV | Linux container without systemd (development) | process_group_only | 2026-11-30 | 0.1.0 |
+
+## Unit tests (`python -m pytest`)
+| | GN100 | SPARK | DEV |
+|---|---|---|---|
+| result | ✅ 64 passed, 1 skipped (PyYAML not installed) | ✅ 64 passed, 1 skipped (PyYAML not installed) | ✅ 65 passed (Python 3.13, with PyYAML); ✅ 64 + 1 skipped (Python 3.9) |
+
+## Crash tests (`bash validation/acceptance.sh`)
+| # | test | what must happen | GN100 | SPARK | DEV |
+|---|---|---|---|---|---|
+| a | kill the watchdog with `kill -9` | the job stops | ✅ | ✅ | ✅ |
+| a2 | kill the watchdog and the keeper together | the restarted watchdog finds the survivors and stops them | ✅ 3 found, stopped | ✅ 3 found, stopped | ✅ 3 found, stopped |
+| b | start a second watchdog | refused | ✅ | ✅ | ✅ |
+| c | restart after a crash | recovery, then `PAUSED_ALERT`, no automatic restart | ✅ reason `recovery` | ✅ reason `recovery` | ✅ reason `recovery` |
+| d | sensor unreadable, then back | job stops; stays paused after the sensor returns | ✅ reason `sensor_loss` | ✅ reason `sensor_loss` | ✅ reason `sensor_loss` |
+| e | freeze the watchdog (SIGSTOP) | the keeper stops the job | ✅ | ✅ | ✅ |
+
+## Features
+| # | feature | how tested | GN100 | SPARK | DEV |
+|---|---|---|---|---|---|
+| 1 | systemd scope created and recorded | acceptance (mode in SUMMARY) | ✅ | ✅ | — |
+| 2 | cgroup used to find survivors after keeper loss | acceptance a2 | ✅ | ✅ | — |
+| 3 | process-group-only fallback | acceptance without systemd | ⬜ | ⬜ | ✅ |
+| 4 | macOS process backend (`ps`) | unit test, compared with `/proc` | ✅ (unit) | ✅ (unit) | ✅ (unit) |
+| 5 | real thermal stop on a hot GPU | GPU batch under heatguard | ⬜ | ⬜ | — |
+| 6 | GB10 sensors through the A-LEMS adapter | `heatguard probe` with `examples/gb10_with_alems.json` | ⬜ | ⬜ | — |
+| 7 | user service with restart on failure | `examples/heatguard.service` | ⬜ | ⬜ | — |
+| 8 | macOS end to end | unit tests + acceptance on a Mac | — | — | ⬜ |
+
+## Report your results
+Run on your machine:
+```bash
+python -m pytest
+bash validation/acceptance.sh
+```
+and open an issue with the "Test report" template: paste the SUMMARY block and your machine's name, OS and Python version.

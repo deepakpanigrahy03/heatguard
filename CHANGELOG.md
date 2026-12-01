@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Docs
+- `docs/THE_WHOLE_IDEA.md`, `docs/USER_GUIDE.md`, `docs/DEVELOPER_GUIDE.md`, `docs/TEST_MATRIX.md` (GN100 and DGX Spark results of Dec 1, 2026); documentation table in the README.
+
 ## 0.1.0 (2026-12-01)
 
 First release: the crash-safe watchdog core.

@@ -102,6 +102,16 @@ This is the crash-safe core. Still to come, in this order:
 3. **Durable recording** for joining with energy data.
 4. **Calibration** and a validation gate per platform.
 
+## 📚 Documentation
+
+| read this | if you want to |
+|---|---|
+| [The whole idea](docs/THE_WHOLE_IDEA.md) | understand everything in one read: start here |
+| [User guide](docs/USER_GUIDE.md) | install, write settings, run a batch, read pause reasons |
+| [Developer guide](docs/DEVELOPER_GUIDE.md) | write a sensor source, use heatguard from a harness, change the code |
+| [Test matrix](docs/TEST_MATRIX.md) | see every test on every machine; add yours |
+| [Contributing](CONTRIBUTING.md) | report results from your machine, or change the code |
+
 ## 📦 Requirements
 
 Linux, Python 3.9 or newer, no other packages. A systemd user session is used when present. macOS runs the core but has no sensor backend yet.

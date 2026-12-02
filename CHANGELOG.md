@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.2 (2026-12-02)
+
+New
+- `sensors_guarded`: the first event of every run states which sensors decide (and the physical points they cover), which components are judged against their own limit (stop or record), and which sensors are only recorded, with the reason. `heatguard probe` prints the same.
+- Components are judged against their own warning limit (hwmon `max`, e.g. NVMe WCTEMP) when published, else their critical limit (`crit`). `component_stop_devices` lists the device kinds that stop the batch (GB10 profile: `nvme`). Replaces `component_stop`.
+- `validation/analyse_stops.py`: per stop, the temperature at detection, overshoot above the stop level, rise rate before the stop, peak afterwards and cooling time.
+
+Changed
+- GB10 profile: floor slope limit 0.1 C/min (was 0.2), matching the A-LEMS pre-idle stability rule.
+- `validation/gpu_kit.sh`: the full-cycle check is judged by its events (stops, verified idle, restarts) and ends after `STOPS_WANTED` stops, a pause (reported with its reason) or `CYCLE_S`; load and margin are settable; a per-stop table is printed.
+
+Fixed
+- `validation/stop_delay.py` wrote progress lines into its JSON output, so the kit reported a failure for a run that had stopped (found on the DGX Spark: the GPU was idle 1.16 s after the client was killed).
+
 ## 0.2.1 (2026-12-01)
 
 Fixed

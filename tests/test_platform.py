@@ -44,7 +44,9 @@ def test_gn100_readings(gn100):
     assert r["spbm.tj_max"].temp_c == pytest.approx(76.7) and r["spbm.tj_max"].group == "zone0"
     assert r["spbm.gpu"].group == "zone5" and r["acpitz.temp6"].group == "zone5"
     assert r["spbm.dla"].quality == INVALID and r["spbm.dla"].temp_c is None
-    assert r["nvme.composite"].kind == COMPONENT and r["nvme.composite"].limit_c == 84.85
+    nv = r["nvme.composite"]
+    assert nv.kind == COMPONENT and nv.limit_c == 82.85 and nv.raw["limit_source"] == "max"  # own warning limit
+    assert nv.raw["crit_c"] == 84.85 and r["mlx5.asic"].limit_c is None  # no limit published: record only
     assert r["mlx5.asic"].kind == COMPONENT and r["mlx51.asic"].kind == COMPONENT
     assert r["mt7925_phy0.temp1"].kind == COMPONENT
     assert r["gpu.nvml_temp"].kind == GPU and r["gpu.nvml_temp"].temp_c == 69.0
@@ -65,7 +67,7 @@ def test_alias_disagreement_detected(gn100):
 
 def test_hot_component_never_decides_but_is_flagged(tmp_path):
     import conftest
-    hw = [h if h[0] != "nvme" else ("nvme", [("temp1", "Composite", 99000, 84850)]) for h in conftest.GN100_HWMON]
+    hw = [h if h[0] != "nvme" else ("nvme", [("temp1", "Composite", 99000, 84850, 82850)]) for h in conftest.GN100_HWMON]
     thermal, hwroot = make_sysfs(str(tmp_path), hwmon=hw)
     src = ProfileSensorSource(load_profile(GB10_PROFILE), thermal, hwroot, None)
     readings = src.read()
@@ -160,3 +162,22 @@ def test_profile_cannot_set_unknown_keys(tmp_path):
     thermal, hw = make_sysfs(str(tmp_path))
     with pytest.raises(SettingsError, match="unknown setting"):
         _gb10_settings(tmp_path, thermal, hw, profile_path=str(path))
+
+
+def test_guarded_summary_gn100(gn100):
+    from heatguard.policy import guarded_summary
+    src, _, _ = gn100
+    g = guarded_summary(src.read(), ["nvme"], src.missing_expected())
+    assert g["deciding_points"] == ["zone%d" % i for i in range(7)]  # 7 physical points
+    assert len(g["deciding"]) == 7 + 7 + 7  # zones, spbm copies (dla excluded), hwmon copies
+    actions = {c["sensor"]: c["action"] for c in g["components"]}
+    assert actions["nvme.composite"] == "stop" and actions["mlx5.asic"] == "record"
+    assert actions["nvme.sensor_1"] == "record"  # no limit published for that channel
+    recorded = {x["sensor"] for x in g["recorded_only"]}
+    assert recorded == {"spbm.dla", "gpu.nvml_temp"} and g["missing_expected_zones"] == []
+
+
+def test_profile_sets_nvme_stop_and_slope(tmp_path):
+    thermal, hw = make_sysfs(str(tmp_path))
+    s = _gb10_settings(tmp_path, thermal, hw)
+    assert s["component_stop_devices"] == ["nvme"] and s["floor_max_slope_c_per_min"] == 0.1

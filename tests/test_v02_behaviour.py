@@ -176,22 +176,23 @@ def test_rate_stop_in_watchdog(rig_factory):
 # ----- components -----------------------------------------------------------
 
 class ComponentSource(object):
-    """Wraps a rig's fake source to add one component reading."""
+    """Wraps a rig's fake source to add one NVMe component reading."""
 
     def __init__(self, inner, temp, limit):
         self.inner, self.temp, self.limit = inner, temp, limit
 
     def read(self):
-        return self.inner.read() + [Reading("nvme.composite", self.temp, FRESH, 0.0, {}, COMPONENT,
+        return self.inner.read() + [Reading("nvme.composite", self.temp, FRESH, 0.0,
+                                            {"device": "nvme", "limit_source": "max"}, COMPONENT,
                                             "nvme.composite", None, self.limit)]
 
     def hottest(self):
         return self.inner.hottest()
 
 
-def test_component_hot_records_but_does_not_stop_by_default(rig_factory):
-    rig = rig_factory()
-    rig.dog.sensors = ComponentSource(rig.sensors, 82.0, 84.85)
+def test_component_warning_records_but_does_not_stop(rig_factory):
+    rig = rig_factory(component_stop_devices=["nvme"])
+    rig.dog.sensors = ComponentSource(rig.sensors, 79.0, 82.85)  # within 5 C of its limit: warning only
     rig.dog.start()
     rig.until(State.RUNNING)
     rig.run_for(5)
@@ -199,14 +200,33 @@ def test_component_hot_records_but_does_not_stop_by_default(rig_factory):
     assert any(e["kind"] == "component_hot" and e["sensor"] == "nvme.composite" for e in rig.events())
 
 
-def test_component_stop_when_enabled(rig_factory):
-    rig = rig_factory(component_stop=True)
-    rig.dog.sensors = ComponentSource(rig.sensors, 40.0, 84.85)
+def test_ssd_at_its_own_limit_stops(rig_factory):
+    rig = rig_factory(component_stop_devices=["nvme"])
+    rig.dog.sensors = ComponentSource(rig.sensors, 40.0, 82.85)
     rig.dog.start()
     rig.until(State.RUNNING)
-    rig.dog.sensors.temp = 82.0
+    rig.dog.sensors.temp = 83.0
     rig.until(State.PAUSED_ALERT)
-    assert rig.dog.pause_reason == "component_hot"
+    assert rig.dog.pause_reason == "component_limit"
+    ev = [e for e in rig.events() if e["kind"] == "component_limit"][0]
+    assert ev["limit_c"] == 82.85 and ev["limit_source"] == "max"
+
+
+def test_device_not_listed_never_stops(rig_factory):
+    rig = rig_factory(component_stop_devices=[])
+    rig.dog.sensors = ComponentSource(rig.sensors, 99.0, 82.85)
+    rig.dog.start()
+    rig.until(State.RUNNING)
+    rig.run_for(5)
+    assert rig.dog.state is State.RUNNING
+
+
+def test_sensors_guarded_event_at_start(rig_factory):
+    rig = rig_factory()
+    rig.dog.start()
+    ev = [e for e in rig.events() if e["kind"] == "sensors_guarded"]
+    assert len(ev) == 1 and ev[0]["deciding"][0]["sensor"] == "fake0"
+    rig.dog.lock.release()
 
 
 # ----- 1 s CSV ----------------------------------------------------------------

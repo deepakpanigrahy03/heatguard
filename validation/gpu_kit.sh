@@ -3,7 +3,10 @@
 #   1 probe      platform recognised, 7 zones, aliases agree, protection allowed (provisional opt-in)
 #   2 baseline   loaded-idle floor and idle power (server loaded, no requests)
 #   3 stop delay does the server stop when its client is killed; time to verified idle
-#   4 full cycle real thermal stop at a test level (floor + 8 C), verified idle, automatic restart, DONE
+#   4 full cycle real thermal stops at a test level (floor + MARGIN_C), verified idle, automatic restarts;
+#                ends after STOPS_WANTED stops, a pause or CYCLE_S seconds; then a per-stop analysis
+# Settings (environment): URL, METRICS, POWER_SOURCE, SETTLE_S, MARGIN_C, LOAD_S, STREAMS, MAX_TOKENS,
+#                         CYCLE_S, STOPS_WANTED
 # The model server must be up and idle for at least 5 minutes before step 2.
 # Usage (from a clone, venv active):
 #   bash validation/gpu_kit.sh                              # vLLM on port 8000, power from NVML/nvidia-smi
@@ -16,10 +19,18 @@ URL="${URL:-http://localhost:8000}"
 METRICS="${METRICS:-vllm:num_requests_running,vllm:num_requests_waiting}"
 POWER_SOURCE="${POWER_SOURCE:-gpu}"
 SETTLE_S="${SETTLE_S:-0}"   # 0: you already waited 5 minutes with the server loaded and idle
+MARGIN_C="${MARGIN_C:-8}"        # test stop level = floor + MARGIN_C (a safe test level, far below the real one)
+LOAD_S="${LOAD_S:-300}"          # each load run; a real batch resumes, this test load starts again after each stop
+STREAMS="${STREAMS:-8}"          # parallel requests (the server may cap them, e.g. --max-num-seqs)
+MAX_TOKENS="${MAX_TOKENS:-1024}"
+CYCLE_S="${CYCLE_S:-1200}"       # time limit for the full-cycle check
+STOPS_WANTED="${STOPS_WANTED:-3}"  # end after this many stops (and as the escalation limit)
 OUT=/tmp/heatguard-gpu-kit; rm -rf "$OUT"; mkdir -p "$OUT"
 PROFILE="$ROOT/packages/heatguard-gb10/python/heatguard_gb10/gb10.json"
+THERMAL_ROOT="${THERMAL_ROOT:-/sys/class/thermal}"; HWMON_ROOT="${HWMON_ROOT:-/sys/class/hwmon}"  # test hooks
 S=(--set "profile_path=\"$PROFILE\"" --set allow_provisional=true --set "idle_power_source=\"$POWER_SOURCE\""
-   --set "state_dir=\"$OUT/state\"" --set "run_dir=\"$OUT/run\"" --set "lock_path=\"$OUT/heatguard.lock\"")
+   --set "state_dir=\"$OUT/state\"" --set "run_dir=\"$OUT/run\"" --set "lock_path=\"$OUT/heatguard.lock\""
+   --set "thermal_root=\"$THERMAL_ROOT\"" --set "hwmon_root=\"$HWMON_ROOT\"")
 say() { echo "[gpu-kit $(date +%H:%M:%S)] $*"; }
 why() { grep -E "ERROR|Traceback|Error" "$1" | tail -3 | tr '\n' ' '; }  # the real reason a step failed
 RESULTS=()
@@ -49,30 +60,54 @@ else result baseline "FAIL (not flat; see $OUT/baseline.log)"; FLOOR=""; fi
 
 # 3 stop delay
 if [ -n "$FLOOR" ] && [ "$IDLEW" != "None" ]; then
-  python3 validation/stop_delay.py --url "$URL" --idle-power-w "$IDLEW" --power-source "$POWER_SOURCE" \
+  python3 validation/stop_delay.py --url "$URL" --idle-power-w "$IDLEW" --power-source "$POWER_SOURCE" --hwmon-root "$HWMON_ROOT" \
      --metrics "$METRICS" > "$OUT/stop_delay.json" 2> "$OUT/stop_delay.log"
-  if [ "$(python3 -c "import json; print(json.load(open('$OUT/stop_delay.json'))['stopped'])" 2>/dev/null)" = "True" ]; then
+  if [ "$(python3 -c "import json; print(json.load(open('$OUT/stop_delay.json'))['stopped'])" 2>"$OUT/stop_delay.read.log")" = "True" ]; then
     result stop_delay "PASS (server stopped after client kill; verified idle after $(jget "$OUT/stop_delay.json" "['stop_delay_s']") s)"
   else result stop_delay "FAIL (GPU not idle within 180 s after the client was killed: $(why "$OUT/stop_delay.log") see $OUT/stop_delay.json)"; fi
 else result stop_delay "SKIPPED (no baseline)"; fi
 
-# 4 full cycle at a test stop level
+# 4 full cycle at a test stop level: judged by its events, within a time limit
 if [ -n "$FLOOR" ]; then
-  STOP=$(python3 -c "print(round($FLOOR + 8, 1))"); CAP=$(python3 -c "print(round($FLOOR + 4, 1))")
-  FMAX=$(python3 -c "print(round($FLOOR + 3, 1))"); RES=$(python3 -c "print(round($FLOOR + 3, 1))")
-  say "full cycle: test stop level $STOP C (floor $FLOOR C + 8), load 300 s"
+  STOP=$(python3 -c "print(round($FLOOR + $MARGIN_C, 1))"); CAP=$(python3 -c "print(round($FLOOR + $MARGIN_C / 2, 1))")
+  FMAX=$CAP; RES=$(python3 -c "print(round($FLOOR + $MARGIN_C / 2 - 1, 1))")
+  say "full cycle: test stop level $STOP C (floor $FLOOR C + $MARGIN_C), load $LOAD_S s x $STREAMS streams, limit $CYCLE_S s"
   python -m heatguard run "${S[@]}" --set stop_c=$STOP --set start_cap_c=$CAP --set floor_max_c=$FMAX \
-     --set resume_max_c=$RES --set floor_margin_c=2 --set floor_settle_s=$SETTLE_S --set escalation_stops=10 \
+     --set resume_max_c=$RES --set floor_margin_c=1 --set floor_settle_s=$SETTLE_S --set escalation_stops=$STOPS_WANTED \
      --set "engine_check_url=\"$URL/metrics\"" --set "engine_check_metrics=$(python3 -c "import json; print(json.dumps('$METRICS'.split(',')))")" \
-     --set log_every_s=15 -- python3 validation/load_client.py --url "$URL" --seconds 300 > "$OUT/cycle.log" 2>&1
-  CODE=$?
-  EV="$OUT/state/events.jsonl"
-  [ -f "$EV" ] || : > "$EV"
-  STOPS=$(grep -c '"stop_rule"' "$EV"); VERIFIED=$(grep '"idle_result"' "$EV" | grep -c '"verified": true')
-  RESTARTS=$(grep '"transition"' "$EV" | grep -c '"reason": "restart"')
-  if [ $CODE -eq 0 ] && [ "$STOPS" -ge 1 ] && [ "$VERIFIED" -ge 1 ] && [ "$RESTARTS" -ge 1 ]; then
-    result cycle "PASS ($STOPS stops, $VERIFIED verified idle, $RESTARTS restarts, ended DONE; deciding sensor: $(grep '"stop_rule"' "$EV" | head -1 | python3 -c "import json,sys; e=json.loads(sys.stdin.read()); print(e['sensor'], e['value_c'])"))"
-  else result cycle "FAIL (exit $CODE, $STOPS stops, $VERIFIED verified, $RESTARTS restarts: $(why "$OUT/cycle.log") see $OUT/cycle.log)"; fi
+     --set log_every_s=15 -- python3 validation/load_client.py --url "$URL" --seconds "$LOAD_S" --streams "$STREAMS" \
+     --max-tokens "$MAX_TOKENS" > "$OUT/cycle.log" 2>&1 &
+  HG=$!
+  EV="$OUT/state/events.jsonl"; END=$(( $(date +%s) + CYCLE_S )); NOTE="time limit"
+  count() {  # number of event lines matching $1 (and $2); 0 when none or no file yet
+    [ -f "$EV" ] || { echo 0; return; }
+    grep "$1" "$EV" | grep -c "${2:-.}"; true
+  }
+  while kill -0 $HG 2>/dev/null; do
+    sleep 5
+    STOPS=$(count '"stop_rule"\|"rate_rule"'); VERIFIED=$(count '"idle_result"' '"verified": true')
+    RESTARTS=$(count '"transition"' '"reason": "restart"')
+    STATE=$(python3 -c "import json; print(json.load(open('$OUT/state/state.json'))['state'])" 2>/dev/null)
+    if [ "$STATE" = "PAUSED_ALERT" ]; then
+      NOTE="paused: $(python3 -c "import json; print(json.load(open('$OUT/state/state.json'))['pause_reason'])")"; break
+    fi
+    if [ "$STOPS" -ge 1 ] && [ "$VERIFIED" -ge 1 ] && [ "$RESTARTS" -ge 1 ] && [ "$STOPS" -ge "$STOPS_WANTED" ]; then
+      NOTE="enough cycles"; break
+    fi
+    [ "$(date +%s)" -ge "$END" ] && break
+  done
+  if kill -0 $HG 2>/dev/null; then
+    python -m heatguard cancel "${S[@]}" > /dev/null 2>&1; wait $HG
+  else wait $HG; NOTE="watchdog ended (exit $?)"; fi
+  STOPS=$(count '"stop_rule"\|"rate_rule"'); VERIFIED=$(count '"idle_result"' '"verified": true')
+  RESTARTS=$(count '"transition"' '"reason": "restart"')
+  if [ "$STOPS" -ge 1 ] && [ "$VERIFIED" -ge 1 ] && [ "$RESTARTS" -ge 1 ]; then
+    result cycle "PASS ($STOPS stops, $VERIFIED verified idle, $RESTARTS restarts; ended: $NOTE)"
+  elif [ "$STOPS" -eq 0 ]; then
+    result cycle "FAIL (no stop: the load never reached $STOP C; try MARGIN_C=4 or more STREAMS; ended: $NOTE)"
+  else result cycle "FAIL ($STOPS stops, $VERIFIED verified, $RESTARTS restarts; ended: $NOTE; $(why "$OUT/cycle.log"))"; fi
+  python3 validation/analyse_stops.py "$OUT/state" --csv "$OUT/stops.csv" > "$OUT/stops.txt" 2>&1
+  sed 's/^/    /' "$OUT/stops.txt"
 else result cycle "SKIPPED (no baseline)"; fi
 
 echo; say "SUMMARY"; for r in "${RESULTS[@]}"; do echo "  $r"; done

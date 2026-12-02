@@ -12,6 +12,7 @@
 """
 
 import argparse
+import functools
 import json
 import os
 import signal
@@ -20,6 +21,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Progress goes to stderr: stdout carries only the JSON result, so the kit can read it.
+say = functools.partial(print, file=sys.stderr, flush=True)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "python"))
 
 from heatguard.gpu import GpuReader, PowerReader  # noqa: E402
@@ -38,18 +41,19 @@ def main():
     p.add_argument("--sample-s", type=float, default=0.5)
     p.add_argument("--power-source", default="gpu", help="gpu, or hwmon:<device>:<label> (e.g. an SPBM rail)")
     p.add_argument("--metrics", default="vllm:num_requests_running,vllm:num_requests_waiting")
+    p.add_argument("--hwmon-root", default="/sys/class/hwmon")
     a = p.parse_args()
-    power = PowerReader(a.power_source, GpuReader(2.0), "/sys/class/hwmon")
+    power = PowerReader(a.power_source, GpuReader(2.0), a.hwmon_root)
     engine = EngineCheck(a.url + "/metrics", a.metrics.split(","), 2.0)
     client = subprocess.Popen([sys.executable, os.path.join(HERE, "load_client.py"), "--url", a.url,
-                               "--seconds", str(a.load_s + a.max_s + 60)])
-    print("stop_delay: loading for %.0f s ..." % a.load_s, flush=True)
+                               "--seconds", str(a.load_s + a.max_s + 60)], stdout=sys.stderr)
+    say("stop_delay: loading for %.0f s ..." % a.load_s)
     time.sleep(a.load_s)
     before = power.read()
     client.send_signal(signal.SIGKILL)
     client.wait()
     killed, trace, quiet_since = time.monotonic(), [], None
-    print("stop_delay: client killed at %.1f W; watching the GPU ..." % (before.power_w or -1), flush=True)
+    say("stop_delay: client killed at %.1f W; watching the GPU ..." % (before.power_w or -1))
     while time.monotonic() - killed < a.max_s:
         s, t = power.read(), time.monotonic() - killed
         busy, _ = engine.busy()

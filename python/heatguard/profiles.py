@@ -12,7 +12,7 @@ each entry is a callable returning {"name": ..., "profile_path": ...}.
 import json
 import logging
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple  # noqa: F401  (Dict used in type comments)
 
 from heatguard.gpu import GpuReader, GpuSample
 from heatguard.linux import UNITS, HwmonRaw, read_hwmon, read_text, read_zones
@@ -145,13 +145,25 @@ class ProfileSensorSource(SensorSource):
         value = None if h.raw is None else UNITS[unit](h.raw)
         raw = {"raw": h.raw, "unit": unit, "channel": h.channel, "value_c": value}
         if spec is None:
-            limit = None if h.crit_raw is None else UNITS["millicelsius"](h.crit_raw)
-            q = FAILED if value is None else FRESH
-            return Reading(name, value if q == FRESH else None, q, now, raw, COMPONENT, name, None, limit)
+            return self._component(name, value, raw, h, now)
         alias = spec.get("aliases", {}).get(key)
         group = "zone%d" % alias if alias is not None else name
         q = self._quality(value)
         return Reading(name, value if q == FRESH else None, q, now, raw, CHIP, group)
+
+    @staticmethod
+    def _component(name, value, raw, h, now):
+        # type: (str, Optional[float], Dict[str, Any], HwmonRaw, float) -> Reading
+        """A component judged against its own limit: its warning limit (max) when it
+        publishes one, otherwise its critical limit (crit). For an NVMe drive, max is
+        WCTEMP (where it starts slowing itself down) and crit is CCTEMP."""
+        to_c = UNITS["millicelsius"]
+        max_c = None if h.max_raw is None else to_c(h.max_raw)
+        crit_c = None if h.crit_raw is None else to_c(h.crit_raw)
+        limit, source = (max_c, "max") if max_c is not None else (crit_c, "crit" if crit_c is not None else None)
+        raw = dict(raw, device=h.device, max_c=max_c, crit_c=crit_c, limit_source=source)
+        q = FAILED if value is None else FRESH
+        return Reading(name, value if q == FRESH else None, q, now, raw, COMPONENT, name, None, limit)
 
     def _read(self):
         # type: () -> List[Reading]

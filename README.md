@@ -26,6 +26,8 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 | 2b | prove the heat source stopped before restarting: GPU power back at loaded idle, utilisation near 0 | automatic (`idle_verifier: hardware`) |
 | 2c | start level from the measured loaded-idle floor, not a fixed number | `heatguard baseline`, `start_mode: floor` |
 | 2d | name the deciding sensor in every start, stop and resume record | `events.jsonl`, 1 s CSV |
+| 2e | state which sensors it guards, at every start | `sensors_guarded` event, `heatguard probe` |
+| 2f | protect the SSD that holds your data: stop at the drive's own warning limit | `component_stop_devices` |
 | 3 | the job stops if the watchdog dies or hangs | automatic (keeper, systemd scope) |
 | 4 | recovery after a crash, before any new work | automatic on restart |
 | 5 | one watchdog per machine | automatic (kernel lock) |
@@ -38,6 +40,26 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 | 12 | your own temperature source in about 20 lines | `sensor_source: module:Class`; [Developer guide](docs/DEVELOPER_GUIDE.md#4-write-a-sensor-source) |
 | 13 | use it from a platform: refuse work when nothing is watching | heartbeat file and event log |
 | 14 | crash tests on your own machine, no GPU work | `bash validation/acceptance.sh` |
+
+## 🌡️ What it guards (GB10)
+
+**These decide** (the hottest valid one is compared with the stop level):
+
+| sensor | what it measures | Acer GN100 | DGX Spark |
+|---|---|---|---|
+| ACPI zone 0 | package maximum (hottest point of the chip) | ✅ | ✅ |
+| ACPI zones 1, 3 | CPU efficiency clusters 0 and 1 | ✅ | ✅ |
+| ACPI zones 2, 4 | CPU performance clusters 0 and 1 | ✅ | ✅ |
+| ACPI zone 5 | GPU | ✅ | ✅ |
+| ACPI zone 6 | SoC | ✅ | ✅ |
+| firmware `spbm` channels | the same 7 points (counted once with their zone) | ✅ | — |
+| hwmon `acpitz` channels | the kernel's copy of the 7 zones (counted once) | ✅ | ✅ |
+
+**These are judged against their own limit:** the NVMe drive (stops the batch at the drive's own warning limit, e.g. 82.85 C on the GN100; a warning event 5 C before), network ports and Wi-Fi (recorded, warning near a published limit, never stop).
+
+**These are recorded and never decide:** NVIDIA's GPU temperature (NVML), which reads about 8 C below ACPI zone 5 on the GN100; the firmware `dla` channel (another unit, invalid).
+
+Every run records the exact guarded set for that machine as its first event (`sensors_guarded`), and `heatguard probe` prints it. A missing expected zone refuses protection; losing every deciding sensor for 3 s stops the work and pauses.
 
 ## 🛡️ What it promises
 
@@ -118,7 +140,9 @@ Examples: [examples/acceptance.json](examples/acceptance.json) (a temperature in
 | `keeper_events.jsonl` | `state_dir` | what the keeper did |
 | `heartbeat.json` | `run_dir` (memory) | a counter and the time, rewritten every second |
 
-## 🧪 Status of this release (0.2.0)
+## 🧪 Status of this release (0.2.2)
+
+Tested on a DGX Spark (Dec 2, 2026): GB10 recognised; loaded-idle floor measured; vLLM stops generating 1.16 s after its client is killed; 10 real thermal stops with the deciding sensor named, 10 hardware-verified idles and 9 automatic restarts. One open point for the real stop level: on a fast climb the stop fires 0.6 to 2.8 C above the stop level (two readings, one per second), so the GB10 stop level and the rate-of-rise rule will be set from heavy-load measurements.
 
 New in 0.2.0: its own GB10 sensor readers and platform profile (`heatguard-gb10`), hardware-verified stopping (so restarts after cooling need no person), the start level from the measured loaded-idle floor, the deciding sensor in every record, and a 1 s CSV. Crash safety from 0.1.0 is unchanged.
 

@@ -26,6 +26,34 @@ def hot_components(readings, margin_c):
             and r.limit_c is not None and r.temp_c >= r.limit_c - margin_c]
 
 
+def components_at_limit(readings, devices):
+    # type: (List[Reading], List[str]) -> List[Reading]
+    """Components of the listed device kinds (e.g. "nvme") at or above their own limit."""
+    wanted = set(devices)
+    return [r for r in readings if r.kind == COMPONENT and r.quality == FRESH and r.temp_c is not None
+            and r.limit_c is not None and r.temp_c >= r.limit_c and (r.raw or {}).get("device") in wanted]
+
+
+def guarded_summary(readings, stop_devices, missing_expected):
+    # type: (List[Reading], List[str], List[int]) -> dict
+    """Which sensors decide, which are judged against their own limit, which are only recorded."""
+    deciding, components, recorded = [], [], []
+    for r in readings:
+        if r.kind == CHIP and r.quality == FRESH and r.temp_c is not None:
+            deciding.append({"sensor": r.sensor, "group": r.group, "label": r.label, "value_c": r.temp_c})
+        elif r.kind == COMPONENT:
+            device = (r.raw or {}).get("device")
+            components.append({"sensor": r.sensor, "value_c": r.temp_c, "limit_c": r.limit_c,
+                               "limit_source": (r.raw or {}).get("limit_source"),
+                               "action": "stop" if device in stop_devices and r.limit_c is not None else "record"})
+        else:
+            why = "GPU's own temperature: recorded, never decides" if r.kind != CHIP else "quality %s" % r.quality
+            recorded.append({"sensor": r.sensor, "why": why})
+    groups = sorted({d["group"] for d in deciding if d["group"]})
+    return {"deciding": deciding, "deciding_points": groups, "components": components,
+            "recorded_only": recorded, "missing_expected_zones": missing_expected}
+
+
 def least_squares_slope(points):
     # type: (List[Tuple[float, float]]) -> Optional[float]
     """Slope of y over t (units of y per second); None with fewer than two distinct times."""

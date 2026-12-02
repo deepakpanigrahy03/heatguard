@@ -102,6 +102,7 @@ Promises are only worth what tests show. heatguard is checked at three levels:
 * Its GB10 values are **provisional**: measured on one machine, not yet through a validation gate, so protection needs an explicit opt-in.
 * It proves the heat source stopped from the **hardware** (GPU power back at its loaded-idle level, utilisation near 0). It cannot tell which program used the GPU; another user of a shared model server keeps it from verifying, and it pauses.
 * Only the GB10 has a platform profile so far; other machines are recorded but not protected.
+* A stop fires when the hottest sensor is at or above the stop level on two readings in a row, one per second. On a fast climb the temperature is already a little above the stop level when it fires (0.6 to 2.8 C on the DGX Spark). The stop level and the rate-of-rise rule (which stops on the trend, about a second earlier) are to be set from heavy-load measurements.
 * It does not control fans or clock speeds, and it does not predict chip damage.
 * Its example temperature values come from one cleaned machine. They are **not a vendor specification and not a guaranteed safe limit**.
 

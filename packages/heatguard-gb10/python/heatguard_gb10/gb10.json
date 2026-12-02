@@ -113,11 +113,11 @@
       "source": "GN100 measurements"
     },
     "floor_max_slope_c_per_min": {
-      "value": 0.2,
+      "value": 0.1,
       "provenance": "inferred",
-      "reason": "flat within 0.2 C per minute; to calibrate",
-      "date": "2026-11-30",
-      "source": "GN100 measurements"
+      "reason": "agrees with the A-LEMS pre-idle stability rule (slope below 0.1 C/min); GB10 cools slowly (pilot sessions on Nov 26 all reached the 600 s cooling limit), so a looser slope could accept a machine still cooling",
+      "date": "2026-12-02",
+      "source": "A-LEMS thermal recorder rules; design v1.2 review"
     },
     "floor_margin_c": {
       "value": 5.0,
@@ -230,6 +230,15 @@
       "reason": "to calibrate from the measured stop delay",
       "date": "2026-11-30",
       "source": "GN100 measurements"
+    },
+    "component_stop_devices": {
+      "value": [
+        "nvme"
+      ],
+      "provenance": "inferred",
+      "reason": "an NVMe drive above its warning limit (WCTEMP, hwmon max) slows itself and near its critical limit may stop writing: the experiment store is on it. Network ports shut themselves down without damage: recorded only. GN100 drive: max 82.85 C, crit 84.85 C",
+      "date": "2026-12-02",
+      "source": "GN100 hwmon read, Dec 2; NVMe and ConnectX manuals"
     }
   }
 }

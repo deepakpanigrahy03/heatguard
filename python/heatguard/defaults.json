@@ -18,7 +18,7 @@
   "sensor_loss_s": null,
   "alias_tolerance_c": 2.0,
   "component_margin_c": 5.0,
-  "component_stop": false,
+  "component_stop_devices": [],
   "start_max_c": null,
   "start_hold_s": null,
   "stop_c": null,

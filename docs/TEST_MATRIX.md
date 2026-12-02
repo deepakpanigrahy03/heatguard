@@ -9,6 +9,7 @@ Legend: ✅ passed · ❌ failed · ⬜ not yet tested · — not applicable
 |---|---|---|---|---|
 | GN100 | Acer Veriton GN100 (NVIDIA GB10), Linux, with desktop | systemd_scope | 2026-12-01 | 0.1.0 |
 | SPARK | NVIDIA DGX Spark (GB10), Linux | systemd_scope | 2026-12-01 | 0.1.0 |
+| SPARK-GPU | NVIDIA DGX Spark, vLLM with Qwen3-4B-Instruct-2507 (gpu-util 0.50, max-num-seqs 4) | systemd_scope | 2026-12-02 | 0.2.1 |
 | DEV | Linux container without systemd (development) | process_group_only | 2026-11-30 | 0.1.0 |
 
 ## Unit tests (`python -m pytest`)
@@ -37,10 +38,12 @@ Legend: ✅ passed · ❌ failed · ⬜ not yet tested · — not applicable
 | 6 | GB10 sensors through the A-LEMS adapter | `heatguard probe` with `examples/gb10_with_alems.json` | ⬜ | ⬜ | — |
 | 7 | user service with restart on failure | `examples/heatguard.service` | ⬜ | ⬜ | — |
 | 8 | macOS end to end | unit tests + acceptance on a Mac | — | — | ⬜ |
-| 9 | GB10 platform recognised, 7 zones, aliases agree (0.2.0) | `gpu_kit.sh` step 1 (probe) | ⬜ | ⬜ | ✅ (GN100 sensor files, Dec 1 values) |
-| 10 | loaded-idle floor and idle power | `gpu_kit.sh` step 2 (baseline) | ⬜ | ⬜ | ✅ (simulated) |
-| 11 | server stops when its client is killed; stop delay | `gpu_kit.sh` step 3 | ⬜ | ⬜ | — |
-| 12 | real thermal stop, hardware-verified idle, automatic restart, DONE | `gpu_kit.sh` step 4 | ⬜ | ⬜ | ✅ (simulated sensors and power) |
+| 9 | GB10 platform recognised, 7 zones, aliases agree (0.2.0) | `gpu_kit.sh` step 1 (probe) | ⬜ | ✅ hottest zone0 69.2 C, GPU 14.16 W | ✅ (GN100 sensor files, Dec 1 values) |
+| 10 | loaded-idle floor and idle power | `gpu_kit.sh` step 2 (baseline) | ⬜ | ✅ floor 69.7 C on zone0, 14.09 W, slope 0.035 C/min | ✅ (simulated) |
+| 11 | server stops when its client is killed; stop delay | `gpu_kit.sh` step 3 | ⬜ | ✅ vLLM: GPU idle 1.16 s after SIGKILL (41.4 W under load) | ✅ (simulated) |
+| 12 | real thermal stops, hardware-verified idle, automatic restarts | `gpu_kit.sh` step 4 | ⬜ | ✅ 10 stops (zone0, 78.3-80.5 C at a 77.7 C test level), 10/10 verified, 9 restarts, escalation pause | ✅ (simulated sensors and power) |
+| 12a | overshoot at detection, peak after stop | `analyse_stops.py` | ⬜ | 0.6-2.8 C above the stop level at detection; no rise after the stop | ✅ (simulated) |
+| 12b | SSD stop at its own warning limit; guarded-sensor record | unit tests, `probe` | ⬜ | ⬜ | ✅ (GN100 NVMe limits 82.85 / 84.85 C) |
 | 13 | GN100 power from an SPBM rail | `POWER_SOURCE=hwmon:spbm:<label> gpu_kit.sh` | ⬜ | — | — |
 
 ## Report your results

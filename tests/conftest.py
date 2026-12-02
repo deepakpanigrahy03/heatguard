@@ -144,10 +144,10 @@ GN100_HWMON = [
     ("acpi_fan", []),
     ("acpitz", [("temp%d" % (i + 1), None, v, None) for i, v in enumerate(
         [76700, 65600, 74100, 65900, 65700, 76700, 71600])]),
-    ("nvme", [("temp1", "Composite", 56850, 84850), ("temp2", "Sensor 1", 60850, None),
-              ("temp3", "Sensor 2", 56850, None)]),
-    ("mlx5", [("temp1", "asic", 65000, 105000)]),
-    ("mlx5", [("temp1", "asic", 65000, 105000)]),
+    ("nvme", [("temp1", "Composite", 56850, 84850, 82850), ("temp2", "Sensor 1", 60850, None),
+              ("temp3", "Sensor 2", 56850, None)]),  # NVMe max/crit as read on the GN100, Dec 2
+    ("mlx5", [("temp1", "asic", 65000, None)]),  # network port limits not read yet: none in the fixture
+    ("mlx5", [("temp1", "asic", 65000, None)]),
     ("spbm", [("temp1", "tj_max", 34990, None), ("temp2", "cpu_e_clu0", 33900, None),
               ("temp3", "cpu_p_clu0", 34740, None), ("temp4", "cpu_e_clu1", 33930, None),
               ("temp5", "cpu_p_clu1", 33910, None), ("temp6", "gpu", 34990, None),
@@ -170,12 +170,16 @@ def make_sysfs(base, zones=None, hwmon=None, skip_zones=()):
         d = os.path.join(hw, "hwmon%d" % n)
         os.makedirs(d)
         open(os.path.join(d, "name"), "w").write(name + "\n")
-        for ch, label, raw, crit in channels:
+        for entry in channels:
+            ch, label, raw, crit = entry[:4]
+            mx = entry[4] if len(entry) > 4 else None
             open(os.path.join(d, ch + "_input"), "w").write("%d\n" % raw)
             if label:
                 open(os.path.join(d, ch + "_label"), "w").write(label + "\n")
             if crit:
                 open(os.path.join(d, ch + "_crit"), "w").write("%d\n" % crit)
+            if mx:
+                open(os.path.join(d, ch + "_max"), "w").write("%d\n" % mx)
     return thermal, hw
 
 

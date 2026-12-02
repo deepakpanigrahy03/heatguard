@@ -19,7 +19,8 @@ from heatguard.events import EventLog
 from heatguard.heartbeat import HeartbeatWriter, boot_id
 from heatguard.idle import IdleVerifier
 from heatguard.lock import InstanceLock
-from heatguard.policy import FloorMeter, RateRule, alias_spreads, hot_components
+from heatguard.policy import (FloorMeter, RateRule, alias_spreads, components_at_limit, guarded_summary,
+                              hot_components)
 from heatguard.rules import Escalation, HoldTimer, SensorMonitor, StopCounter
 from heatguard.sensors import SensorSource
 from heatguard.statefile import StateFileError, atomic_write_json, read_json
@@ -81,6 +82,7 @@ class Watchdog(object):
         self.floor = None  # type: Optional[Dict[str, Any]]
         self.hottest = None  # type: Any
         self.hot_now = []  # type: List[Any]
+        self.at_limit = []  # type: List[Any]
         self._alias_flagged, self._hot_flagged = set(), set()  # type: set, set
         self._started_mono = clock.monotonic()
         self._build_rules()
@@ -117,11 +119,27 @@ class Watchdog(object):
         if stale:
             logger.warning("stale lock from a watchdog that did not exit cleanly: %s", stale)
             self.events.emit("stale_lock", previous_holder=stale)
+        self._announce_guarded()
         self.heartbeat.beat("STARTING")
         if incomplete or stale:
             self._recover(previous or {}, stale)
             return
         self._enter(State.WAIT_START, "start")
+
+    def _announce_guarded(self):
+        # type: () -> None
+        """Record which sensors this run guards, on this machine, today (design A7)."""
+        try:
+            readings = self.sensors.read()
+        except Exception as e:  # a failing reader is reported here and handled as sensor loss later
+            logger.warning("first sensor read failed: %s", e)
+            readings = []
+        missing = self.sensors.missing_expected() if hasattr(self.sensors, "missing_expected") else []
+        summary = guarded_summary(readings, self.s["component_stop_devices"], missing)
+        self.events.emit("sensors_guarded", **summary)
+        logger.info("guarding %d chip sensors (%d physical points: %s); components with own limits: %s",
+                    len(summary["deciding"]), len(summary["deciding_points"]), ", ".join(summary["deciding_points"]),
+                    ", ".join("%s(%s)" % (c["sensor"], c["action"]) for c in summary["components"]) or "none")
 
     def _recover(self, previous, stale):
         # type: (Dict[str, Any], Optional[Dict[str, Any]]) -> None
@@ -254,6 +272,7 @@ class Watchdog(object):
             self.events.emit(kind, group=group, spread_c=spreads.get(group))
         self._alias_flagged = set(spreads)
         self.hot_now = hot_components(readings, self.s["component_margin_c"])
+        self.at_limit = components_at_limit(readings, self.s["component_stop_devices"])
         names = {r.sensor: r for r in self.hot_now}
         for name in set(names) ^ self._hot_flagged:
             r = names.get(name)
@@ -409,8 +428,11 @@ class Watchdog(object):
             self.escalation.record(now)
             self.events.emit("rate_rule", projected_c=self.rate.last_projection, **self._decider())
             self._begin_stop("rate_of_rise", pause=False)
-        elif self.hot_now and self.s["component_stop"]:
-            self._begin_stop("component_hot", pause=True)
+        elif self.at_limit:
+            r = self.at_limit[0]
+            self.events.emit("component_limit", sensor=r.sensor, value_c=r.temp_c, limit_c=r.limit_c,
+                             limit_source=(r.raw or {}).get("limit_source"))
+            self._begin_stop("component_limit", pause=True)
 
     def _workload_exited(self, code):
         # type: (int) -> None

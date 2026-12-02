@@ -22,7 +22,7 @@ from heatguard.clock import SystemClock
 from heatguard.heartbeat import read_heartbeat
 from heatguard.lock import AlreadyRunning
 from heatguard.parts import build_power, build_sensors, build_verifier, protection_refusal
-from heatguard.policy import FloorMeter, alias_spreads
+from heatguard.policy import FloorMeter, alias_spreads, guarded_summary
 from heatguard.profiles import machine_facts
 from heatguard.record import SamplesCsv
 from heatguard.settings import SettingsError, load_settings
@@ -120,6 +120,8 @@ def cmd_probe(settings):
         "missing_expected_zones": source.missing_expected() if hasattr(source, "missing_expected") else None,
         "hottest": asdict(hottest) if hottest else None,
         "alias_disagreements": alias_spreads(readings, settings["alias_tolerance_c"]),
+        "guarded": guarded_summary(readings, settings["component_stop_devices"],
+                                   source.missing_expected() if hasattr(source, "missing_expected") else []),
         "gpu": power._asdict(), "readings": [asdict(r) for r in readings],
         "settings_provenance": {k: v for k, v in settings["_provenance"].items() if v != "default"},
     })

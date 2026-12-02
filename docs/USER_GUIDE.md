@@ -41,6 +41,12 @@ It prints the platform, the profile status, the reason protection would be refus
 
 Every operator value overrides the profile's; `probe` and the state file show the provenance of each value (`default`, `profile:inferred`, `operator`).
 
+### What it guards
+The first event of every run, `sensors_guarded`, lists for that machine: the sensors that **decide** (and the physical points they cover), the **components** judged against their own limit (with the action: stop or record), and the sensors **only recorded** (with the reason). The same list is in `heatguard probe`. On a GB10: the 7 ACPI zones and their firmware and kernel copies decide; the NVMe drive stops the batch at its own warning limit; network ports and Wi-Fi are recorded; NVML's GPU temperature is recorded but never decides (it reads lower than the firmware's GPU zone).
+
+### Testing on your GB10 with a model server
+`validation/gpu_kit.sh` runs four checks against any OpenAI-compatible server (vLLM, SGLang): probe, loaded-idle floor, whether the server stops when its client is killed, and full stop-verify-cool-restart cycles at a safe test stop level (floor + 8 C). It ends after a few stops, a pause or a time limit, and prints a per-stop table (temperature at the stop, overshoot, rise rate, peak afterwards, cooling time). Settings by environment: `URL`, `METRICS`, `POWER_SOURCE`, `MARGIN_C`, `LOAD_S`, `STREAMS`, `MAX_TOKENS`, `CYCLE_S`, `STOPS_WANTED`.
+
 ## 2b. Write your own settings file
 heatguard has **no built-in temperatures**. You must give them; without them it refuses to start. This is on purpose: a safety tool should never run on numbers nobody chose.
 
@@ -120,7 +126,7 @@ Pressing Ctrl+C in the watchdog's terminal, or `systemctl stop` on its service, 
 | `recovery_survivor` | the watchdog restarted after a crash and stopped a job the old one left running | as above |
 | `floor_not_stable` | the loaded-idle floor never stayed flat within `floor_timeout_s` | wait until the server is loaded and idle; check nothing else runs |
 | `floor_too_high` | the loaded-idle floor is above `floor_max_c` | check airflow, dust, room, and processes busy at idle |
-| `component_hot` | a component (SSD, network card) reached its own limit, with `component_stop` on | check that part's cooling |
+| `component_limit` | a listed component (on GB10: the NVMe drive) reached its own warning limit | check the drive's cooling and airflow; the drive holds your data |
 
 On a GB10, `idle_not_verified` means GPU power or utilisation did not return to the loaded-idle level within `idle_timeout_s`: the model server may still be generating, or another program uses the GPU. The note in `events.jsonl` (`idle_result`) gives the last power and utilisation.
 
@@ -183,7 +189,8 @@ Force a mode with `use_systemd_scope`: `"auto"` (default), `"always"` (refuse to
 | `idle_power_w` | measured | loaded-idle power; set it to skip the floor measurement in `fixed` mode |
 | `idle_power_band_w`, `idle_util_max_pct`, `idle_hold_s`, `idle_timeout_s` | 5, 5, 10, 120 | how close to idle, for how long, within what time |
 | `engine_check_url`, `engine_check_metrics` | none | optional: a metrics page whose counters must read 0 (e.g. `http://localhost:8000/metrics`, `["vllm:num_requests_running"]`) |
-| `component_margin_c`, `component_stop` | 5, false | warn this far below a component's own limit; stop only when on |
+| `component_margin_c` | 5 | a `component_hot` warning event this far below a component's own limit |
+| `component_stop_devices` | none (GB10: `["nvme"]`) | device kinds whose own limit stops the batch; the limit is the device's warning limit (`max`) when it publishes one, else its critical limit (`crit`) |
 | `rate_rule_enabled` | false | the rate-of-rise rule (needs `rate_stop_delay_s` from calibration) |
 | `record_csv` | true | write the 1 s CSV |
 

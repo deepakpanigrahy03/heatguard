@@ -28,31 +28,32 @@ class SamplesCsv(object):
         self.path = os.path.join(folder, "samples_%s_%s.csv" % (safe, watchdog_id))
         self._file, self._writer, self._columns = None, None, None  # type: Any, Any, Optional[List[str]]
 
-    def _open(self, readings):
-        # type: (List[Reading]) -> None
-        """Columns: the fixed ones, then <sensor>_c and <sensor>_raw for each sensor."""
+    def _open(self, readings, extra):
+        # type: (List[Reading], Dict[str, Any]) -> None
+        """Columns: the fixed ones, then <sensor>_c and <sensor>_raw per sensor, then extras."""
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         sensor_cols = []
         for r in readings:
             sensor_cols += ["%s_c" % r.sensor, "%s_raw" % r.sensor]
-        self._columns = FIXED + sensor_cols
+        self._columns = FIXED + ["gpu_clock_mhz"] + sensor_cols + sorted(extra)
         self._file = open(self.path, "a", newline="")
         self._writer = csv.DictWriter(self._file, fieldnames=self._columns, extrasaction="ignore")
         if self._file.tell() == 0:
             self._writer.writeheader()
 
-    def write(self, base, readings, gpu):
-        # type: (Dict[str, Any], Optional[List[Reading]], Optional[GpuSample]) -> None
-        """One row; readings may be None when the reader failed this tick."""
-        readings = readings or []
+    def write(self, base, readings, gpu, extra=None):
+        # type: (Dict[str, Any], Optional[List[Reading]], Optional[GpuSample], Optional[Dict[str, Any]]) -> None
+        """One row; readings may be None when the reader failed this tick; extra = flat power/status values."""
+        readings, extra = readings or [], extra or {}
         if self._writer is None:
             if not readings:
                 return  # wait for a first good read to fix the columns
-            self._open(readings)
+            self._open(readings, extra)
         row = dict(base)
+        row.update(extra)
         if gpu is not None:
             row.update(gpu_temp_c=gpu.temp_c, gpu_power_w=gpu.power_w, gpu_util_pct=gpu.util_pct,
-                       gpu_source=gpu.source)
+                       gpu_source=gpu.source, gpu_clock_mhz=gpu.clock_mhz)
         for r in readings:
             value = (r.raw or {}).get("value_c", r.temp_c)
             row["%s_c" % r.sensor] = "" if value is None else round(value, 3)
@@ -66,3 +67,64 @@ class SamplesCsv(object):
         if self._file is not None:
             self._file.close()
             self._file = None
+
+
+def flatten_extras(extras):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """power_w/energy_j/status dictionaries as flat CSV columns (e.g. power_gpu_w, prochot)."""
+    out = {}  # type: Dict[str, Any]
+    for label, value in (extras.get("power_w") or {}).items():
+        out["power_%s_w" % label] = None if value is None else round(value, 3)
+    for label, value in (extras.get("energy_j") or {}).items():
+        out["energy_%s_j" % label] = None if value is None else round(value, 3)
+    out.update(extras.get("status") or {})
+    return out
+
+
+class SessionSummary(object):
+    """Peaks and counts over one watchdog session, written as JSON when it ends."""
+
+    def __init__(self):
+        # type: () -> None
+        """Everything starts empty; update() is called every tick."""
+        self.peaks = {}  # type: Dict[str, float]
+        self.max_power_w = {}  # type: Dict[str, float]
+        self.prochot_ticks, self.ticks = 0, 0
+        self.min_clock_under_load = None  # type: Optional[float]
+        self.max_gpu_power_w = None  # type: Optional[float]
+
+    def update(self, readings, gpu, extras, util_min_pct):
+        # type: (List[Reading], Optional[GpuSample], Dict[str, Any], float) -> None
+        """Fold one tick into the peaks and counts."""
+        self.ticks += 1
+        for r in readings:
+            if r.kind == "chip" and r.quality == "fresh" and r.temp_c is not None and r.group:
+                self.peaks[r.group] = max(self.peaks.get(r.group, r.temp_c), r.temp_c)
+        for label, w in (extras.get("power_w") or {}).items():
+            if w is not None:
+                self.max_power_w[label] = max(self.max_power_w.get(label, w), w)
+        if (extras.get("status") or {}).get("prochot"):
+            self.prochot_ticks += 1
+        if gpu is not None and gpu.power_w is not None:
+            self.max_gpu_power_w = max(self.max_gpu_power_w or gpu.power_w, gpu.power_w)
+        if gpu is not None and gpu.clock_mhz and gpu.util_pct is not None and gpu.util_pct >= util_min_pct:
+            low = self.min_clock_under_load
+            self.min_clock_under_load = gpu.clock_mhz if low is None else min(low, gpu.clock_mhz)
+
+    def write(self, path, header, events):
+        # type: (str, Dict[str, Any], List[Dict[str, Any]]) -> None
+        """The summary file: header (ids, versions, floor), peaks, counts from the events."""
+        import json
+        kinds = {}  # type: Dict[str, int]
+        for e in events:
+            kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
+        stops = [e.get("reason") for e in events if e["kind"] == "transition" and e.get("to_state") == "STOPPING"]
+        data = dict(header, peaks_c=self.peaks, hottest_peak_c=max(self.peaks.values()) if self.peaks else None,
+                    max_power_w=self.max_power_w, max_gpu_power_w=self.max_gpu_power_w,
+                    prochot_ticks=self.prochot_ticks, ticks=self.ticks,
+                    min_gpu_clock_under_load_mhz=self.min_clock_under_load, stop_reasons=stops,
+                    verified_idle=sum(1 for e in events if e["kind"] == "idle_result" and e.get("verified")),
+                    event_counts=kinds)
+        with open(path, "w") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+

@@ -15,5 +15,5 @@ Include the exact command, its full output, `heatguard status`, and the files `e
 ## Change the code
 * `python -m pytest` must pass (no hardware needed), and `bash validation/acceptance.sh` on Linux.
 * Keep the safety rules in the README: no unmonitored work, recovery before work, a restored sensor never restarts work, monotonic time for every wait, no threshold written in code.
-* Python 3.9 compatible, standard library only, a docstring on every function, failures logged and never silenced.
+* Python 3.9 compatible, standard library only (rich only in `display.py`), a docstring on every function, failures logged and never silenced.
 * Update the docs and the CHANGELOG in the same change.

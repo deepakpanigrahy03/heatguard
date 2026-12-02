@@ -13,7 +13,7 @@ from typing import Any, NamedTuple, Optional
 
 logger = logging.getLogger(__name__)
 
-_SMI_FIELDS = "name,temperature.gpu,power.draw,utilization.gpu"
+_SMI_FIELDS = "name,temperature.gpu,power.draw,utilization.gpu,clocks.sm"
 
 
 class GpuSample(NamedTuple):
@@ -25,6 +25,7 @@ class GpuSample(NamedTuple):
     util_pct: Optional[float]
     mono: float
     source: str  # "nvml", "nvidia-smi" or "none"
+    clock_mhz: Optional[float] = None  # GPU (SM) clock: low under load means throttled
 
 
 def _number(text):
@@ -85,6 +86,7 @@ class GpuReader(object):
             "temp": lambda: float(n.nvmlDeviceGetTemperature(self._handle, n.NVML_TEMPERATURE_GPU)),
             "power": lambda: n.nvmlDeviceGetPowerUsage(self._handle) / 1000.0,
             "util": lambda: float(n.nvmlDeviceGetUtilizationRates(self._handle).gpu),
+            "clock": lambda: float(n.nvmlDeviceGetClockInfo(self._handle, n.NVML_CLOCK_SM)),
         }
         for key, call in calls.items():
             try:
@@ -93,7 +95,7 @@ class GpuReader(object):
                 logger.debug("NVML %s unavailable: %s", key, e)
                 values[key] = None
         name = values["name"].decode() if isinstance(values["name"], bytes) else values["name"]
-        return GpuSample(name, values["temp"], values["power"], values["util"], now, "nvml")
+        return GpuSample(name, values["temp"], values["power"], values["util"], now, "nvml", values["clock"])
 
     def _read_smi(self):
         # type: () -> GpuSample
@@ -108,14 +110,15 @@ class GpuReader(object):
         parts = [p.strip() for p in out.strip().split(",")]
         if len(parts) < 4:
             return GpuSample(None, None, None, None, now, "nvidia-smi")
-        return GpuSample(parts[0], _number(parts[1]), _number(parts[2]), _number(parts[3]), now, "nvidia-smi")
+        clock = _number(parts[4]) if len(parts) > 4 else None
+        return GpuSample(parts[0], _number(parts[1]), _number(parts[2]), _number(parts[3]), now, "nvidia-smi", clock)
 
 
 class PowerReader(object):
     """The power figure the idle check uses: the GPU's own, or a named hwmon channel.
 
     source "gpu" uses GpuReader (NVML or nvidia-smi). source "hwmon:<device>:<label>"
-    reads that hwmon power channel (microwatts), e.g. a firmware power rail.
+    reads that hwmon power channel (microwatts), e.g. a spark_hwmon power rail (hwmon:spbm:gpu).
     Utilisation always comes from the GPU reader when one works.
     """
 

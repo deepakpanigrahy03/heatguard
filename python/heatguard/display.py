@@ -1,0 +1,183 @@
+"""The colour screen of `heatguard show`, drawn with rich.
+
+Only `show` uses this module; the watchdog, its keeper and every safety path never import it,
+so a missing or broken colour library can never weaken protection. When rich is not
+installed, the output is not a terminal, or NO_COLOR is set, `show` prints the plain screen.
+
+Colours carry meaning, never decoration:
+  green   far from the limit (more than 15 C of headroom)
+  yellow  getting close (5 to 15 C)
+  red     near or over the limit (under 5 C), PROCHOT active, GPU clock throttled
+  cyan    sensors that decide a stop
+  grey    copies of a point already shown, and values that are only recorded
+"""
+
+import os
+import sys
+from typing import Any, Dict, List, Optional
+
+from heatguard.sensors import CHIP, COMPONENT, FRESH, Reading
+from heatguard.show import _value, file_read, limit_text, meaning, prepare, role
+
+ACCENT = "#ff4d5e"  # the heatguard red
+CALM, NEAR, HOT = "green3", "gold1", ACCENT
+
+
+def available():
+    # type: () -> bool
+    """True when the colour screen can be drawn: rich installed, a terminal, NO_COLOR not set."""
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return False
+    try:
+        import rich  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def heat_style(value_c, limit_c):
+    # type: (Optional[float], Optional[float]) -> str
+    """Colour of a temperature by its headroom to a limit."""
+    if value_c is None or limit_c is None:
+        return "default"
+    headroom = limit_c - value_c
+    return CALM if headroom > 15 else NEAR if headroom > 5 else "bold " + HOT
+
+
+def _role_text(r, stop_devices, copy=False):
+    # type: (Reading, List[str], bool) -> Any
+    """The role as a coloured badge; a copy of a point already shown is dimmed."""
+    from rich.text import Text
+    text = role(r, stop_devices)
+    if r.quality != FRESH:
+        return Text("○ " + text, style="magenta")
+    if text == "decides":
+        return Text("● decides (copy)", style="dim cyan") if copy else Text("● decides", style="bold cyan")
+    if text.startswith("stops batch"):
+        return Text("■ " + text, style=ACCENT)
+    return Text("· " + text, style="grey50")
+
+
+def _bar(value, top, width=24, style=CALM):
+    # type: (float, float, int, str) -> Any
+    """A horizontal bar: value out of top."""
+    from rich.text import Text
+    filled = 0 if top <= 0 else max(0, min(width, int(round(width * value / top))))
+    return Text("█" * filled, style=style) + Text("░" * (width - filled), style="grey23")
+
+
+def _header(m, gpu, now_text, clock_limit):
+    # type: (Dict[str, Any], Any, str, Optional[float]) -> Any
+    """The top panel: machine, hottest point, headroom bar, GPU power, utilisation and clock."""
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+    hottest, stop, profile = m["hottest"], m["stop"], m["profile"]
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="grey62", justify="right")
+    grid.add_column()
+    if hottest is not None:
+        name = hottest.label or m["labels"].get(hottest.group, "")
+        line = Text("%.1f C   " % hottest.temp_c, style=heat_style(hottest.temp_c, stop))
+        line += Text("%s (%s)" % (hottest.sensor, name), style="grey70")
+        grid.add_row("hottest", line)
+        if stop:
+            bar = _bar(hottest.temp_c, stop, 32, heat_style(hottest.temp_c, stop)) + Text("  ")
+            bar += Text("%.1f C headroom to the stop level %.1f C" % (stop - hottest.temp_c, stop), style="grey70")
+            grid.add_row("headroom", bar)
+    else:
+        grid.add_row("hottest", Text("no valid chip sensor", style="bold " + HOT))
+    if gpu is not None:
+        gtext = Text("%s W   " % ("-" if gpu.power_w is None else "%.1f" % gpu.power_w), style="bold")
+        gtext += Text("utilisation %s %%   " % ("-" if gpu.util_pct is None else "%.0f" % gpu.util_pct))
+        clock = getattr(gpu, "clock_mhz", None)
+        if clock is not None:
+            low = bool(clock_limit and gpu.util_pct is not None and gpu.util_pct >= 50 and clock < clock_limit)
+            gtext += Text("clock %.0f MHz  " % clock, style="bold " + HOT if low else "default")
+            if low:
+                gtext += Text("THROTTLED (below %.0f MHz under load)" % clock_limit, style="bold " + HOT)
+        grid.add_row("GPU", gtext)
+    grid.add_row("covers", Text("%d chip sensors, %d physical points (%s); copies count once"
+                                % (len(m["chips"]), len(m["points"]), ", ".join(m["points"])), style="grey62"))
+    title = Text.assemble(("heatguard ", "bold " + ACCENT), ("show", "bold"))
+    subtitle = Text("%s (%s) on %s   %s" % (profile.get("platform", "no profile"),
+                                            profile.get("validation_status", "-"), m["machine"], now_text),
+                    style="grey62")
+    return Panel(grid, title=title, title_align="left", subtitle=subtitle, subtitle_align="right",
+                 border_style=ACCENT, padding=(0, 1))
+
+
+def _sensor_table(title, rows, m):
+    # type: (str, List[Reading], Dict[str, Any]) -> Any
+    """One group of sensors: decisive points in colour, their copies indented in grey."""
+    from rich import box
+    from rich.table import Table
+    from rich.text import Text
+    table = Table(title=Text(title, style="bold"), title_justify="left", box=box.SIMPLE_HEAD,
+                  header_style="grey62", border_style="grey30", pad_edge=False, expand=False)
+    for col, kw in (("sensor", {}), ("machine name (file read)", {"style": "grey50", "overflow": "fold"}),
+                    ("meaning", {}), ("temp C", {"justify": "right"}), ("limit C", {"justify": "right"}),
+                    ("role", {})):
+        table.add_column(col, **kw)
+    for r in rows:
+        copy = r.kind == CHIP and r.group is not None and r.sensor != r.group
+        limit = r.limit_c if r.kind == COMPONENT else (m["stop"] if r.kind == CHIP else None)
+        temp = Text(_value(r), style="grey50" if copy or r.quality != FRESH else heat_style(r.temp_c, limit))
+        name = Text(("  └ " if copy else "") + r.sensor, style="grey50" if copy else "bold")
+        what = Text(meaning(r, m["labels"], m["profile"]).strip(), style="grey50 italic" if copy else "default")
+        table.add_row(name, file_read(r)[-34:], what, temp, limit_text(r), _role_text(r, m["stop_devices"], copy))
+    return table
+
+
+def _power_panel(extras, profile):
+    # type: (Dict[str, Any], Dict[str, Any]) -> Any
+    """spark_hwmon: PROCHOT and power-limit status, then the power rails as bars."""
+    from rich import box
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+    from rich.console import Group
+    spec = profile.get("extras") or {}
+    status, power = extras.get("status") or {}, extras.get("power_w") or {}
+    badges = Text()
+    prochot = status.get("prochot")
+    if prochot:
+        badges += Text(" PROCHOT ACTIVE ", style="bold white on " + HOT) + Text("  ")
+        badges += Text("the chip is throttling itself for heat     ", style=HOT)
+    elif prochot is not None:
+        badges += Text(" PROCHOT 0 ", style="bold black on " + CALM) + Text("  ") + Text("normal     ", style="grey62")
+    for name in ("pl_level", "tj_max_c"):
+        if status.get(name) is not None:
+            badges += Text("%s %s   " % (name, status[name]), style="grey70")
+    rails = Table(box=box.SIMPLE_HEAD, header_style="grey62", pad_edge=False)
+    for col, kw in (("rail", {"style": "bold"}), ("W", {"justify": "right"}), ("", {}),
+                    ("meaning", {"style": "grey62"})):
+        rails.add_column(col, **kw)
+    meanings = spec.get("power_meanings") or {}
+    top = max([w for w in power.values() if w] or [1.0])
+    for label in sorted(power, key=lambda x: -(power[x] or 0)):
+        w = power[label]
+        rails.add_row(label, "-" if w is None else "%.1f" % w, _bar(w or 0.0, top, 20, "dodger_blue1"),
+                      meanings.get(label, ""))
+    border = HOT if prochot else "grey35"
+    return Panel(Group(badges, rails), title=Text("POWER AND STATUS", style="bold"), title_align="left",
+                 subtitle=Text(spec.get("note", extras.get("device", "")), style="grey50"), subtitle_align="right",
+                 border_style=border, padding=(0, 1))
+
+
+def screen(readings, settings, gpu, facts, now_text, extras=None, peaks=None):
+    # type: (List[Reading], Dict[str, Any], Any, Dict[str, Any], str, Optional[Dict[str, Any]], Optional[Dict[str, float]]) -> Any  # noqa: E501
+    """The whole colour screen as one rich renderable (the same content as show.render)."""
+    from rich.console import Group
+    from rich.text import Text
+    m = prepare(readings, settings, facts)
+    parts = [_header(m, gpu, now_text, settings.get("clock_throttle_mhz"))]  # type: List[Any]
+    if peaks:
+        line = Text("peak since start  ", style="grey62")
+        for g in sorted(peaks):
+            line += Text("%s " % g, style="grey70") + Text("%.1f   " % peaks[g], style=heat_style(peaks[g], m["stop"]))
+        parts.append(line)
+    parts += [_sensor_table(title, rows, m) for title, rows in m["groups"]]
+    if extras:
+        parts.append(_power_panel(extras, m["profile"]))
+    return Group(*parts)

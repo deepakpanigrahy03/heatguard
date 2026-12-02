@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GPU tests for heatguard 0.2.0 on a GB10 machine with a model server running.
+# GPU tests for heatguard on a GB10 machine with a model server running.
 #   1 probe      platform recognised, 7 zones, aliases agree, protection allowed (provisional opt-in)
 #   2 baseline   loaded-idle floor and idle power (server loaded, no requests)
 #   3 stop delay does the server stop when its client is killed; time to verified idle
@@ -11,7 +11,7 @@
 # Usage (from a clone, venv active):
 #   bash validation/gpu_kit.sh                              # vLLM on port 8000, power from NVML/nvidia-smi
 #   URL=http://localhost:30000 METRICS=sglang:num_running_reqs bash validation/gpu_kit.sh
-#   POWER_SOURCE=hwmon:spbm:<label> bash validation/gpu_kit.sh   # GN100: an SPBM power rail
+#   POWER_SOURCE=hwmon:spbm:gpu bash validation/gpu_kit.sh   # GN100 with spark_hwmon: its GPU power rail
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT" || exit 2
 export PYTHONPATH="$ROOT/python:$ROOT/packages/heatguard-gb10/python"
@@ -78,7 +78,8 @@ if [ -n "$FLOOR" ]; then
      --set log_every_s=15 -- python3 validation/load_client.py --url "$URL" --seconds "$LOAD_S" --streams "$STREAMS" \
      --max-tokens "$MAX_TOKENS" > "$OUT/cycle.log" 2>&1 &
   HG=$!
-  EV="$OUT/state/events.jsonl"; END=$(( $(date +%s) + CYCLE_S )); NOTE="time limit"
+  EV="$OUT/state/events.jsonl"; END=$(( $(date +%s) + CYCLE_S )); NOTE="time limit"; NEXT_SAY=0
+  say "full cycle ends by $(date -d @$END +%H:%M:%S) at the latest (sooner after $STOPS_WANTED stops or a pause); progress every 30 s"
   count() {  # number of event lines matching $1 (and $2); 0 when none or no file yet
     [ -f "$EV" ] || { echo 0; return; }
     grep "$1" "$EV" | grep -c "${2:-.}"; true
@@ -88,6 +89,18 @@ if [ -n "$FLOOR" ]; then
     STOPS=$(count '"stop_rule"\|"rate_rule"'); VERIFIED=$(count '"idle_result"' '"verified": true')
     RESTARTS=$(count '"transition"' '"reason": "restart"')
     STATE=$(python3 -c "import json; print(json.load(open('$OUT/state/state.json'))['state'])" 2>/dev/null)
+    NOW=$(date +%s)
+    if [ "$NOW" -ge "$NEXT_SAY" ]; then  # a progress line, so a long run never looks stuck
+      HOT=$(python3 - "$OUT/state" <<'PY' 2>/dev/null
+import csv, glob, os, sys
+files = sorted(glob.glob(os.path.join(sys.argv[1], "samples_*.csv")), key=os.path.getmtime)
+rows = list(csv.DictReader(open(files[-1]))) if files else []
+print("%s (%s)" % (rows[-1]["hottest_c"], rows[-1]["hottest_sensor"]) if rows else "-")
+PY
+)
+      say "progress: state ${STATE:-starting}, hottest ${HOT:--} C, stops $STOPS/$STOPS_WANTED, verified idle $VERIFIED, restarts $RESTARTS, $(( (END - NOW) / 60 )) min left at most"
+      NEXT_SAY=$(( NOW + 30 ))
+    fi
     if [ "$STATE" = "PAUSED_ALERT" ]; then
       NOTE="paused: $(python3 -c "import json; print(json.load(open('$OUT/state/state.json'))['pause_reason'])")"; break
     fi

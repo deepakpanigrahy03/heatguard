@@ -6,7 +6,7 @@
   heatguard cancel --settings FILE          stop the workload and end the batch
   heatguard probe --settings FILE           platform, sensors, decision and GPU, as JSON
   heatguard baseline --settings FILE        measure the loaded-idle floor (server loaded, no requests)
-  heatguard show [--watch N]                every sensor in a table with what it means (reads only)
+  heatguard show [--watch N] [--plain]      every sensor in a colour table with what it means (reads only)
 """
 
 import argparse
@@ -17,7 +17,7 @@ import sys
 import time
 import uuid
 from dataclasses import asdict
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from heatguard.clock import SystemClock
 from heatguard.heartbeat import read_heartbeat
@@ -52,6 +52,8 @@ def _parser():
         if name == "show":
             sp.add_argument("--watch", type=float, default=None, metavar="SECONDS",
                             help="refresh every SECONDS until Ctrl+C, like watch nvidia-smi")
+            sp.add_argument("--plain", action="store_true",
+                            help="plain text, no colour (also when piped or NO_COLOR is set)")
     return p
 
 
@@ -133,17 +135,24 @@ def cmd_probe(settings):
     return EXIT_OK
 
 
-def cmd_show(settings, watch):
-    # type: (dict, Optional[float]) -> int
-    """The sensor table, once or every `watch` seconds."""
+def cmd_show(settings, watch, plain=False):
+    # type: (dict, Optional[float], bool) -> int
+    """The sensor table, once or every `watch` seconds; in colour on a terminal."""
+    from heatguard import display
+    if not plain and display.available():
+        return _show_colour(settings, watch)
     source, gpu = build_sensors(settings)
     power = build_power(settings, gpu)
-    facts = None
+    facts, peaks = None, {}
     while True:
         readings = source.read()
         sample = power.read()
         facts = facts or machine_facts(sample.name)
-        screen = render(readings, settings, sample, facts, time.strftime("%Y-%m-%d %H:%M:%S"))
+        for r in readings:  # highest value of each physical point since show started
+            if r.kind == "chip" and r.quality == "fresh" and r.temp_c is not None and r.group:
+                peaks[r.group] = max(peaks.get(r.group, r.temp_c), r.temp_c)
+        screen = render(readings, settings, sample, facts, time.strftime("%Y-%m-%d %H:%M:%S"),
+                        getattr(source, "extras_last", None), peaks if watch else None)
         sys.stdout.write(("\033[H\033[2J" if watch else "") + screen + "\n")
         sys.stdout.flush()
         if not watch:
@@ -152,6 +161,38 @@ def cmd_show(settings, watch):
             time.sleep(watch)
         except KeyboardInterrupt:
             return EXIT_OK
+
+
+def _show_colour(settings, watch):
+    # type: (dict, Optional[float]) -> int
+    """The colour screen; --watch redraws in place (no flicker) until Ctrl+C."""
+    from rich.console import Console
+    from rich.live import Live
+    from heatguard import display
+    source, gpu = build_sensors(settings)
+    power = build_power(settings, gpu)
+    console, state = Console(), {"facts": None, "peaks": {}}
+
+    def frame():
+        # type: () -> Any
+        """Read everything once and build the screen."""
+        readings, sample = source.read(), power.read()
+        state["facts"] = state["facts"] or machine_facts(sample.name)
+        for r in readings:
+            if r.kind == "chip" and r.quality == "fresh" and r.temp_c is not None and r.group:
+                state["peaks"][r.group] = max(state["peaks"].get(r.group, r.temp_c), r.temp_c)
+        return display.screen(readings, settings, sample, state["facts"], time.strftime("%Y-%m-%d %H:%M:%S"),
+                              getattr(source, "extras_last", None), state["peaks"] if watch else None)
+    if not watch:
+        console.print(frame())
+        return EXIT_OK
+    try:
+        with Live(frame(), console=console, auto_refresh=False, screen=True) as live:
+            while True:
+                time.sleep(watch)
+                live.update(frame(), refresh=True)
+    except KeyboardInterrupt:
+        return EXIT_OK
 
 
 def cmd_baseline(settings):
@@ -186,6 +227,8 @@ def main(argv=None):
     """Entry point for the heatguard command."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    if args.cmd == "show":
+        logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen, from the very start
     overrides = list(args.set)
     if args.cmd in ("show", "probe") and not args.settings and not any(o.startswith(("platform=", "sensor_source="))
                                                                         for o in overrides):
@@ -205,9 +248,8 @@ def main(argv=None):
         if args.cmd == "baseline":
             return cmd_baseline(settings)
         if args.cmd == "show":
-            logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen
             try:
-                return cmd_show(settings, args.watch)
+                return cmd_show(settings, args.watch, args.plain)
             except KeyboardInterrupt:
                 return EXIT_OK
         return cmd_request(settings, args.cmd)

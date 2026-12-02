@@ -10,6 +10,7 @@ finish cleanly. Two safety rules hold throughout:
   recovery never restarts work without the resume rule and then the start rule.
 """
 
+import json
 import logging
 import os
 import uuid
@@ -25,6 +26,7 @@ from heatguard.rules import Escalation, HoldTimer, SensorMonitor, StopCounter
 from heatguard.sensors import SensorSource
 from heatguard.statefile import StateFileError, atomic_write_json, read_json
 from heatguard.states import INITIAL_STATES, TERMINAL_STATES, State, check_transition
+from heatguard.record import SessionSummary, flatten_extras
 from heatguard.workload import LaunchError, WorkloadHandle
 
 logger = logging.getLogger(__name__)
@@ -85,6 +87,8 @@ class Watchdog(object):
         self.at_limit = []  # type: List[Any]
         self._alias_flagged, self._hot_flagged = set(), set()  # type: set, set
         self._started_mono = clock.monotonic()
+        self.summary = SessionSummary()
+        self._prochot_on, self._clock_low = False, False
         self._build_rules()
 
     def _build_rules(self):
@@ -252,6 +256,7 @@ class Watchdog(object):
             self._was_lost = lost
         self.hottest = hottest if hottest is not None and not lost else None
         self._check_extras(readings or [])
+        self._check_hardware_signals()
         self._record(readings)
         return self.hottest.temp_c if self.hottest is not None else None
 
@@ -280,6 +285,23 @@ class Watchdog(object):
                              value_c=r.temp_c if r else None, limit_c=r.limit_c if r else None)
         self._hot_flagged = set(names)
 
+    def _check_hardware_signals(self):
+        # type: () -> None
+        """PROCHOT (spark_hwmon) and a low GPU clock under load: one event when each starts and ends."""
+        extras = getattr(self.sensors, "extras_last", None) or {}
+        prochot = bool((extras.get("status") or {}).get("prochot"))
+        if prochot != self._prochot_on:
+            self.events.emit("prochot_active" if prochot else "prochot_cleared",
+                             pl_level=(extras.get("status") or {}).get("pl_level"), **self._decider())
+            self._prochot_on = prochot
+        gpu, limit = getattr(self.sensors, "gpu_last", None), self.s["clock_throttle_mhz"]
+        low = bool(limit and gpu is not None and gpu.clock_mhz and gpu.util_pct is not None
+                   and gpu.util_pct >= self.s["clock_check_util_pct"] and gpu.clock_mhz < limit)
+        if low != self._clock_low:
+            self.events.emit("clock_throttled" if low else "clock_recovered",
+                             clock_mhz=gpu.clock_mhz if gpu else None, limit_mhz=limit)
+            self._clock_low = low
+
     def _record(self, readings):
         # type: (Optional[List[Any]]) -> None
         """One CSV row per tick, when recording is on."""
@@ -289,7 +311,10 @@ class Watchdog(object):
         base = {"wall": round(self.clock.wall(), 3), "mono": round(self.clock.monotonic(), 3),
                 "state": self.state.value if self.state else "", "hottest_c": d["value_c"],
                 "hottest_sensor": d["sensor"], "restart_count": self.restart_count}
-        self.recorder.write(base, readings, getattr(self.sensors, "gpu_last", None))
+        extras = getattr(self.sensors, "extras_last", None) or {}
+        gpu = getattr(self.sensors, "gpu_last", None)
+        self.summary.update(readings or [], gpu, extras, self.s["clock_check_util_pct"])
+        self.recorder.write(base, readings, gpu, flatten_extras(extras))
 
     def _handle_requests(self, now):
         # type: (float) -> None
@@ -428,6 +453,9 @@ class Watchdog(object):
             self.escalation.record(now)
             self.events.emit("rate_rule", projected_c=self.rate.last_projection, **self._decider())
             self._begin_stop("rate_of_rise", pause=False)
+        elif self._prochot_on and self.s["prochot_stop"]:
+            self.events.emit("prochot_stop", **self._decider())
+            self._begin_stop("prochot", pause=False)
         elif self.at_limit:
             r = self.at_limit[0]
             self.events.emit("component_limit", sensor=r.sensor, value_c=r.temp_c, limit_c=r.limit_c,
@@ -531,3 +559,24 @@ class Watchdog(object):
         self.lock.release()
         if self.recorder is not None:
             self.recorder.close()
+            self._write_summary()
+
+    def _write_summary(self):
+        # type: () -> None
+        """summary_<session>_<watchdog>.json next to the CSV: peaks, power, PROCHOT, stops."""
+        import platform as pf
+        from heatguard import __version__
+        try:
+            with open(self.paths["events"]) as f:
+                mine = [e for e in (json.loads(x) for x in f) if e.get("watchdog_id") == self.id]
+        except (OSError, ValueError) as e:
+            logger.warning("summary: cannot read events: %s", e)
+            mine = []
+        gpu = getattr(self.sensors, "gpu_last", None)
+        header = {"watchdog_id": self.id, "session_id": self.session_id, "final_state": self.state.value,
+                  "heatguard_version": __version__, "kernel": pf.release(), "gpu_name": gpu.name if gpu else None,
+                  "floor": self.floor, "start_level_c": self.start_level, "stop_c": self.s["stop_c"],
+                  "restart_count": self.restart_count}
+        path = self.recorder.path.replace("samples_", "summary_").replace(".csv", ".json")
+        self.summary.write(path, header, mine)
+        logger.info("session summary: %s", path)

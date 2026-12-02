@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heatguard"
-version = "0.2.3"
+version = "0.2.4"
 description = "Thermal safety for long AI workloads: a crash-safe watchdog that stops, verifies, cools and resumes"
 readme = "README.md"
 license = "MIT"
@@ -28,7 +28,7 @@ classifiers = [
   "Topic :: System :: Monitoring",
   "Topic :: System :: Hardware",
 ]
-dependencies = []          # standard library only
+dependencies = ["rich>=13"]  # colour screen of `heatguard show` only; the watchdog uses the standard library
 
 [project.optional-dependencies]
 yaml = ["PyYAML"]

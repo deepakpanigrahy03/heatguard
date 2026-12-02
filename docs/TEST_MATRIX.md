@@ -44,7 +44,13 @@ Legend: ✅ passed · ❌ failed · ⬜ not yet tested · — not applicable
 | 12 | real thermal stops, hardware-verified idle, automatic restarts | `gpu_kit.sh` step 4 | ⬜ | ✅ 10 stops (zone0, 78.3-80.5 C at a 77.7 C test level), 10/10 verified, 9 restarts, escalation pause | ✅ (simulated sensors and power) |
 | 12a | overshoot at detection, peak after stop | `analyse_stops.py` | ⬜ | 0.6-2.8 C above the stop level at detection; no rise after the stop | ✅ (simulated) |
 | 12b | SSD stop at its own warning limit; guarded-sensor record | unit tests, `probe` | ⬜ | ⬜ | ✅ (GN100 NVMe limits 82.85 / 84.85 C) |
-| 13 | GN100 power from an SPBM rail | `POWER_SOURCE=hwmon:spbm:<label> gpu_kit.sh` | ⬜ | — | — |
+| 12c | heavy load: 16 streams | `STREAMS=16 gpu_kit.sh` | ⬜ | ✅ 5 stops, 4 verified, 4 restarts; rise 1.0-1.26 C/s at the stop; 1.5-2.1 C above the level at detection | — |
+| 12d | network ports' own limit read | `heatguard show` | ✅ mlx5 crit 105 C (recorded, never stops) | ⬜ | ✅ (fixture) |
+| 12e | placeholder limits ignored (65535 K written as "not set") | `heatguard show`, unit test | ✅ NVMe sensors 1 and 2 | ⬜ | ✅ |
+| 13 | GN100 power from a spark_hwmon rail | `POWER_SOURCE=hwmon:spbm:gpu gpu_kit.sh` | ⬜ | — (module not installed) | ✅ (unit) |
+| 14 | spark_hwmon power, energy, PROCHOT, power-limit level read and shown (0.2.4) | `heatguard show` | ✅ PROCHOT 1, pl_level 1 at 79.7 C, GPU 50.4 W / 96 % during a batch (Dec 2) | — (module not installed) | ✅ (unit) |
+| 15 | PROCHOT and GPU-clock events, CSV columns, session summary (0.2.4) | unit tests; a GPU run | ⬜ | ⬜ | ✅ (unit) |
+| 16 | `show` in colour; plain when piped, `--plain` or `NO_COLOR` (0.2.4) | `heatguard show`, `heatguard show \| cat` | ⬜ | ⬜ | ✅ (unit, preview) |
 
 ## Report your results
 Run on your machine:

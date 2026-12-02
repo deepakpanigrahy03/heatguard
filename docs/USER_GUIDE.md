@@ -3,7 +3,7 @@
 For people who run long jobs and want them stopped before the machine overheats. New to heatguard? Read [THE_WHOLE_IDEA.md](THE_WHOLE_IDEA.md) first.
 
 ## 1. Install
-heatguard needs Linux, Python 3.9 or newer, and nothing else.
+heatguard needs Linux and Python 3.9 or newer. pip installs its one library, rich (the colour screen of `show`), with it.
 
 ```bash
 git clone https://github.com/deepakpanigrahy03/heatguard
@@ -22,7 +22,7 @@ bash validation/acceptance.sh       # about 3 minutes, crash tests, no GPU work
 The acceptance run ends with a SUMMARY: six PASS lines and the supervision mode. `systemd_scope` is the best mode; `process_group_only` means no systemd user session was found (see section 9).
 
 ## 2. On a GB10 machine: use the platform
-`heatguard-gb10` knows the machine: its 7 ACPI zones, the firmware channels that repeat them, and provisional values with their provenance. The whole settings file can be two lines ([examples/gb10.json](../examples/gb10.json)):
+`heatguard-gb10` knows the machine: its 7 ACPI zones, the kernel and spark_hwmon channels that repeat them, and provisional values with their provenance. The whole settings file can be two lines ([examples/gb10.json](../examples/gb10.json)):
 
 ```json
 {"platform": "gb10", "allow_provisional": true}
@@ -46,16 +46,43 @@ Like `nvidia-smi`, but for temperatures. On a GB10 it needs no settings file:
 
 ```bash
 heatguard show              # once
-heatguard show --watch 1    # refresh every second until Ctrl+C
+heatguard show --watch 1    # refresh every second, in place, until Ctrl+C
+heatguard show --plain      # plain text (also automatic when piped, or when NO_COLOR is set)
 ```
 
-The header gives the platform, the hottest sensor, the headroom to the stop level, and GPU power and utilisation. Then one row per sensor: heatguard's name, the file it reads (its machine name, e.g. `thermal/thermal_zone0/temp`), what it measures in plain words, the temperature, its own limit if it has one, and its role (decides, stops the batch at its limit, recorded, or ignored and why). Each physical point comes first with its copies underneath. It only reads, so it is safe to run during a batch.
+On a terminal the screen is in colour, and every colour means something:
+
+| colour | meaning |
+|---|---|
+| green | more than 15 C below the limit |
+| yellow | 5 to 15 C below the limit |
+| red | under 5 C from the limit; PROCHOT active; GPU clock throttled under load |
+| cyan `● decides` | sensors compared with the stop level (`● decides (copy)`, dimmed: a copy of a point already shown) |
+| red `■ stops batch` | a component whose own limit stops the batch (the SSD on GB10) |
+| grey `·` | recorded only; magenta `○`: ignored, with the reason |
+
+The header shows a bar of how close the hottest point is to the stop level. The colour library ([rich](https://github.com/Textualize/rich)) is installed with heatguard; only `show` uses it.
+
+The header gives the platform, the hottest sensor, the headroom to the stop level, and GPU power, utilisation and clock. Then one row per sensor: heatguard's name, the file it reads (its machine name, e.g. `thermal/thermal_zone0/temp`), what it measures in plain words, the temperature, its own limit if it has one, and its role (decides, stops the batch at its limit, recorded, or ignored and why). Each physical point comes first with its copies underneath. It only reads, so it is safe to run during a batch.
+
+With `--watch`, a line under the header gives the highest value of each physical point since `show` started.
+
+When the optional [spark_hwmon](https://github.com/antheas/spark_hwmon) kernel module is installed (it creates the `spbm` device; on our machines it is installed on the GN100 and not on the Spark), a **POWER AND STATUS** section follows:
+
+| item | meaning |
+|---|---|
+| `prochot` | 1 when the chip is throttling itself for heat (PROCHOT); 0 is normal. Marked `<-- active` when on |
+| `pl_level` | the active power-limit level |
+| `tj_max_c` | raw value from the module; see its documentation |
+| power rails | 14 rails in watts, largest first: whole system, DC input (the power brick), GPU, SoC package, CPU clusters, the power seen by each power limit |
+
+Without the module the section is simply absent; temperatures and the GPU are read the same way.
 
 ### What it guards
-The first event of every run, `sensors_guarded`, lists for that machine: the sensors that **decide** (and the physical points they cover), the **components** judged against their own limit (with the action: stop or record), and the sensors **only recorded** (with the reason). The same list is in `heatguard probe`. On a GB10: the 7 ACPI zones and their firmware and kernel copies decide; the NVMe drive stops the batch at its own warning limit; network ports and Wi-Fi are recorded; NVML's GPU temperature is recorded but never decides (it reads lower than the firmware's GPU zone).
+The first event of every run, `sensors_guarded`, lists for that machine: the sensors that **decide** (and the physical points they cover), the **components** judged against their own limit (with the action: stop or record), and the sensors **only recorded** (with the reason). The same list is in `heatguard probe`. On a GB10: the 7 ACPI zones and their kernel copies (and spark_hwmon copies, when installed) decide; the NVMe drive stops the batch at its own warning limit; network ports and Wi-Fi are recorded; NVML's GPU temperature is recorded but never decides (it reads lower than ACPI zone 5, the GPU zone).
 
 ### Testing on your GB10 with a model server
-`validation/gpu_kit.sh` runs four checks against any OpenAI-compatible server (vLLM, SGLang): probe, loaded-idle floor, whether the server stops when its client is killed, and full stop-verify-cool-restart cycles at a safe test stop level (floor + 8 C). It ends after a few stops, a pause or a time limit, and prints a per-stop table (temperature at the stop, overshoot, rise rate, peak afterwards, cooling time). Settings by environment: `URL`, `METRICS`, `POWER_SOURCE`, `MARGIN_C`, `LOAD_S`, `STREAMS`, `MAX_TOKENS`, `CYCLE_S`, `STOPS_WANTED`.
+`validation/gpu_kit.sh` runs four checks against any OpenAI-compatible server (vLLM, SGLang): probe, loaded-idle floor, whether the server stops when its client is killed, and full stop-verify-cool-restart cycles at a safe test stop level (floor + 8 C). It prints the time by which it will end, a progress line every 30 s (state, hottest sensor, stops so far, time left), ends after a few stops, a pause or a time limit, and prints a per-stop table (temperature at the stop, overshoot, rise rate, peak afterwards, cooling time). Settings by environment: `URL`, `METRICS`, `POWER_SOURCE`, `MARGIN_C`, `LOAD_S`, `STREAMS`, `MAX_TOKENS`, `CYCLE_S`, `STOPS_WANTED`.
 
 ## 2b. Write your own settings file
 heatguard has **no built-in temperatures**. You must give them; without them it refuses to start. This is on purpose: a safety tool should never run on numbers nobody chose.
@@ -149,7 +176,8 @@ On a GB10, `idle_not_verified` means GPU power or utilisation did not return to 
 | `keeper_events.jsonl` | same folder | what the keeper did |
 | `heartbeat.json` | `$XDG_RUNTIME_DIR/heatguard/` (in memory) | a counter and the time, rewritten every second |
 | `request.json` | same folder | a `resume` or `cancel` request waiting to be read |
-| `samples_<session>_<watchdog>.csv` | `state_dir` | one row per second: state, hottest sensor, every sensor converted and raw, GPU temperature, power and utilisation |
+| `samples_<session>_<watchdog>.csv` | `state_dir` | one row per second: state, hottest sensor, every sensor converted and raw, GPU temperature, power, utilisation and clock; with spark_hwmon: `power_<rail>_w`, `energy_<counter>_j`, `prochot`, `pl_level`, `tj_max_c` |
+| `summary_<session>_<watchdog>.json` | `state_dir` | written when the watchdog ends: peak of each physical point, peak power per rail, seconds with PROCHOT on, lowest GPU clock under load, stop reasons, verified idles, versions, floor and levels |
 | `heatguard.lock` | `/run/lock/` (or the temp folder) | the one-per-machine lock |
 
 Change the folders with `state_dir`, `run_dir` and `lock_path` in the settings.
@@ -158,7 +186,7 @@ Change the folders with `state_dir`, `run_dir` and `lock_path` in the settings.
 | `sensor_source` | reads | use |
 |---|---|---|
 | `heatguard.sensors:FileSensorSource` | one number in a text file (`"path"` option) | tests; or a sensor you write to a file yourself |
-| `alems_sensor_limit:AlemsSensorLimitSource` | every ACPI zone and firmware channel on GB10, through an A-LEMS checkout | GB10 machines with A-LEMS installed; see [examples/gb10_with_alems.json](../examples/gb10_with_alems.json) and set `repo_root` to your A-LEMS folder |
+| `alems_sensor_limit:AlemsSensorLimitSource` | every ACPI zone and spark_hwmon channel on GB10, through an A-LEMS checkout | GB10 machines with A-LEMS installed; see [examples/gb10_with_alems.json](../examples/gb10_with_alems.json) and set `repo_root` to your A-LEMS folder |
 | your own | anything | see [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) section 4 |
 
 `required_sensors` (a list of sensor names) makes the watchdog treat any one of them going missing as a lost sensor. Check the names with `probe`.
@@ -195,12 +223,14 @@ Force a mode with `use_systemd_scope`: `"auto"` (default), `"always"` (refuse to
 | `floor_settle_s`, `floor_window_s`, `floor_max_slope_c_per_min` | 300, 120, 0.2 | wait before measuring; window length; how flat it must be |
 | `floor_margin_c`, `start_cap_c`, `floor_max_c` | 5 (GB10: cap 80, max 78) | start = floor + margin, at most the cap; refuse above the maximum floor |
 | `idle_verifier` | `hardware` | `hardware` (power and utilisation) or `placeholder` (tests) |
-| `idle_power_source` | `gpu` | `gpu` (NVML or nvidia-smi) or `hwmon:<device>:<label>` (a firmware power rail) |
+| `idle_power_source` | `gpu` | `gpu` (NVML or nvidia-smi) or `hwmon:<device>:<label>` (a hwmon power rail, e.g. `hwmon:spbm:gpu` from spark_hwmon) |
 | `idle_power_w` | measured | loaded-idle power; set it to skip the floor measurement in `fixed` mode |
 | `idle_power_band_w`, `idle_util_max_pct`, `idle_hold_s`, `idle_timeout_s` | 5, 5, 10, 120 | how close to idle, for how long, within what time |
 | `engine_check_url`, `engine_check_metrics` | none | optional: a metrics page whose counters must read 0 (e.g. `http://localhost:8000/metrics`, `["vllm:num_requests_running"]`) |
 | `component_margin_c` | 5 | a `component_hot` warning event this far below a component's own limit |
 | `component_stop_devices` | none (GB10: `["nvme"]`) | device kinds whose own limit stops the batch; the limit is the device's warning limit (`max`) when it publishes one, else its critical limit (`crit`) |
+| `prochot_stop` | false | stop the batch while PROCHOT is on (spark_hwmon); off: PROCHOT is recorded and logged (`prochot_active`, `prochot_cleared`) |
+| `clock_throttle_mhz` | none (GB10: 1400) | a `clock_throttled` event when the GPU clock is below this while utilisation is at or above `clock_check_util_pct` (default 50); `clock_recovered` when it returns |
 | `rate_rule_enabled` | false | the rate-of-rise rule (needs `rate_stop_delay_s` from calibration) |
 | `record_csv` | true | write the 1 s CSV |
 

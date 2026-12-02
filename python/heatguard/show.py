@@ -14,7 +14,7 @@ DEVICE_MEANINGS = [
     ("nvme", "SSD"), ("drivetemp", "disk drive"), ("mlx5", "network port (ConnectX)"),
     ("mt79", "Wi-Fi chip"), ("iwlwifi", "Wi-Fi chip"), ("coretemp", "CPU core sensor"),
     ("k10temp", "CPU sensor (AMD)"), ("amdgpu", "GPU (AMD)"), ("acpitz", "kernel"),
-    ("spbm", "firmware"), ("acpi_fan", "fan"),
+    ("spbm", "spark_hwmon"), ("acpi_fan", "fan"),
 ]
 CHANNEL_MEANINGS = {"composite": "whole-drive temperature", "sensor_1": "sensor 1",
                     "sensor_2": "sensor 2", "asic": "chip"}
@@ -68,42 +68,86 @@ def _value(r):
     return "-" if v is None else "%.1f" % v
 
 
-def render(readings, settings, gpu, facts, now_text):
-    # type: (List[Reading], Dict[str, Any], Any, Dict[str, Any], str) -> str
-    """The whole screen as text."""
-    profile = settings.get("_profile") or {}
+def _extras_lines(extras, profile):
+    # type: (Dict[str, Any], Dict[str, Any]) -> List[str]
+    """Power rails, energy and status from the profile's extras device (spark_hwmon on GB10)."""
+    if not extras:
+        return []
+    spec = profile.get("extras") or {}
+    status, power = extras.get("status") or {}, extras.get("power_w") or {}
+    lines = ["POWER AND STATUS (%s)" % spec.get("note", extras.get("device"))]
+    for name, text in (spec.get("status") or {}).items():
+        value = status.get(name)
+        flag = "   <-- active" if name == "prochot" and value else ""
+        lines.append("  %-12s %-6s %s%s" % (name, "-" if value is None else value, text, flag))
+    meanings = spec.get("power_meanings") or {}
+    for label in sorted(power, key=lambda x: -(power[x] or 0)):
+        w = power[label]
+        lines.append("  %-12s %8s W  %s" % (label, "-" if w is None else "%.1f" % w, meanings.get(label, "")))
+    return lines + [""]
+
+
+def prepare(readings, settings, facts):
+    # type: (List[Reading], Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+    """Everything both screens (plain and colour) show, computed once."""
     labels = {r.group: r.label for r in readings if r.kind == CHIP and r.label and r.group}
-    stop_devices = settings.get("component_stop_devices") or []
     chips = [r for r in readings if r.kind == CHIP and r.quality == FRESH]
-    hottest = max(chips, key=lambda r: r.temp_c) if chips else None
-    stop = settings.get("stop_c")
+    groups = [("CHIP SENSORS: the hottest valid one is compared with the stop level",
+               [r for r in readings if r.kind == CHIP]),
+              ("COMPONENTS: judged against their own limit", [r for r in readings if r.kind == COMPONENT]),
+              ("RECORDED ONLY", [r for r in readings if r.kind == GPU])]
+    ordered = [(title, sorted(rows, key=lambda x: (x.quality != FRESH, x.group or x.sensor, x.sensor != x.group,
+                                                   x.sensor)))  # ignored sensors last
+               for title, rows in groups if rows]
+    return {"profile": settings.get("_profile") or {}, "labels": labels, "chips": chips,
+            "stop_devices": settings.get("component_stop_devices") or [],
+            "hottest": max(chips, key=lambda r: r.temp_c) if chips else None, "stop": settings.get("stop_c"),
+            "machine": facts.get("dmi_product") or facts.get("gpu_name") or "this machine",
+            "points": sorted({r.group for r in chips if r.group}), "groups": ordered}
+
+
+def file_read(r):
+    # type: (Reading) -> str
+    """The file a sensor is read from, without the /sys/class/ prefix."""
+    return ((r.raw or {}).get("path") or (r.raw or {}).get("source") or "").replace("/sys/class/", "")
+
+
+def limit_text(r):
+    # type: (Reading) -> str
+    """A component's own limit and where it comes from (max or crit), or '-'."""
+    return "-" if r.limit_c is None else "%.2f %s" % (r.limit_c, (r.raw or {}).get("limit_source") or "")
+
+
+def render(readings, settings, gpu, facts, now_text, extras=None, peaks=None):
+    # type: (List[Reading], Dict[str, Any], Any, Dict[str, Any], str, Optional[Dict[str, Any]], Optional[Dict[str, float]]) -> str  # noqa: E501
+    """The whole screen as plain text; peaks (point -> highest C so far) adds a line in watch mode."""
+    m = prepare(readings, settings, facts)
+    profile, labels, stop_devices, chips = m["profile"], m["labels"], m["stop_devices"], m["chips"]
+    hottest, stop, machine = m["hottest"], m["stop"], m["machine"]
     lines = ["heatguard show    %s (%s) on %s    %s" % (profile.get("platform", "no profile"),
-                                                      profile.get("validation_status", "-"),
-                                                      facts.get("dmi_product") or facts.get("gpu_name") or "this machine",
-                                                      now_text)]
-    head = "hottest: %s %.1f C (%s)" % (hottest.sensor, hottest.temp_c, hottest.label or labels.get(hottest.group, "")) \
-        if hottest else "hottest: no valid chip sensor"
+                                                      profile.get("validation_status", "-"), machine, now_text)]
+    head = "hottest: no valid chip sensor"
+    if hottest:
+        head = "hottest: %s %.1f C (%s)" % (hottest.sensor, hottest.temp_c,
+                                             hottest.label or labels.get(hottest.group, ""))
     if hottest and stop:
         head += "    stop level %.1f C (%.1f C headroom)" % (stop, stop - hottest.temp_c)
     if gpu is not None:
-        head += "    GPU %s W, utilisation %s %%" % ("-" if gpu.power_w is None else "%.1f" % gpu.power_w,
-                                                   "-" if gpu.util_pct is None else "%.0f" % gpu.util_pct)
-    points = sorted({r.group for r in chips if r.group})
+        head += "    GPU %s W, utilisation %s %%, clock %s MHz" % (
+            "-" if gpu.power_w is None else "%.1f" % gpu.power_w,
+            "-" if gpu.util_pct is None else "%.0f" % gpu.util_pct,
+            "-" if getattr(gpu, "clock_mhz", None) is None else "%.0f" % gpu.clock_mhz)
+    points = m["points"]
     lines += [head, "%d chip sensors cover %d physical points (%s); copies of one point count once."
               % (len(chips), len(points), ", ".join(points)), ""]
-    groups = [("CHIP SENSORS: the hottest valid one is compared with the stop level", [r for r in readings if r.kind == CHIP]),
-              ("COMPONENTS: judged against their own limit", [r for r in readings if r.kind == COMPONENT]),
-              ("RECORDED ONLY", [r for r in readings if r.kind == GPU])]
     fmt = "  %-19s %-30s %-44s %7s  %-11s %s"
-    for title, rows in groups:
-        if not rows:
-            continue
+    if peaks:
+        lines += ["peak since start: " + "  ".join("%s %.1f" % (g, peaks[g]) for g in sorted(peaks)), ""]
+    for title, rows in m["groups"]:
         lines += [title, fmt % ("sensor", "machine name (file read)", "meaning", "temp C", "limit C", "role")]
-        # each physical point first, its copies (firmware, kernel) underneath it
-        for r in sorted(rows, key=lambda x: (x.group or x.sensor, x.sensor != x.group, x.sensor)):
-            path = ((r.raw or {}).get("path") or (r.raw or {}).get("source") or "").replace("/sys/class/", "")
-            limit = "-" if r.limit_c is None else "%.2f %s" % (r.limit_c, (r.raw or {}).get("limit_source") or "")
-            lines.append(fmt % (r.sensor, path[-30:], meaning(r, labels, profile)[:44], _value(r), limit,
-                                role(r, stop_devices)))
+        for r in rows:  # each physical point first, its copies (kernel, spark_hwmon) underneath it
+            lines.append(fmt % (r.sensor, file_read(r)[-30:], meaning(r, labels, profile)[:44], _value(r),
+                                limit_text(r), role(r, stop_devices)))
         lines.append("")
+    lines += _extras_lines(extras or {}, profile)
     return "\n".join(lines)

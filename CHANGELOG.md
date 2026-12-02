@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.4 (2026-12-02)
+
+New
+- spark_hwmon support (the optional `spbm` kernel module; on our machines installed on the GN100, not the Spark): 14 power rails, 4 energy counters, PROCHOT, the power-limit level and `tj_max_c` read every second, written to the CSV (`power_<rail>_w`, `energy_<counter>_j`, `prochot`, `pl_level`, `tj_max_c`) and shown by `heatguard show` with their meanings.
+- Events `prochot_active` / `prochot_cleared` (the chip throttling itself for heat starts and ends). Setting `prochot_stop` (default false) stops the batch while PROCHOT is on.
+- GPU clock: read by NVML and `nvidia-smi`, in the CSV (`gpu_clock_mhz`) and `show`. Events `clock_throttled` / `clock_recovered` below `clock_throttle_mhz` under load (`clock_check_util_pct`, default 50 %); GB10 profile: 1400 MHz.
+- `summary_<session>_<watchdog>.json` when the watchdog ends: peak of each physical point, peak power per rail, PROCHOT seconds, lowest GPU clock under load, stop reasons, verified idles, versions, floor and levels.
+- `show --watch`: peak of each physical point since `show` started.
+- `heatguard show` in colour on a terminal: a headroom bar to the stop level, temperatures green / yellow / red by headroom, role badges, copies dimmed under their point, a power panel with bars and a red PROCHOT badge, `THROTTLED` beside a low GPU clock; `--watch` redraws in place. `--plain`, a pipe or `NO_COLOR` gives the plain screen. New dependency: `rich>=13` (installed automatically); only `show` imports it, and a test checks that no safety module does.
+- `gpu_kit.sh`: prints the time by which the full cycle ends, and a progress line every 30 s (state, hottest sensor, stops, time left).
+- `docs/WHY_HEATGUARD.md`: common approaches and how heatguard relates; credits to sparkview and spark_hwmon.
+
+Fixed
+- A component limit outside 1-150 C is a placeholder, not a published limit (the GN100 SSD's sensors 1 and 2 write 65535 K, shown as 65261.85 C).
+- `show` sets quiet logging before anything loads, so no log line appears above the table.
+- Wording: the `spbm` channels come from the spark_hwmon kernel module, not the firmware.
+
+Measured
+- DGX Spark, heavy load (16 streams): 5 stops, 4 verified idles, 4 restarts; rise 1.0-1.26 C/s at the stop; detection 1.5-2.1 C above the level.
+- GN100: network ports publish a critical limit of 105 C (recorded, never stop); PROCHOT 1 and power-limit level 1 seen at 79.7 C, GPU 50.4 W / 96 %, during a batch.
+
 ## 0.2.3 (2026-12-02)
 
 New

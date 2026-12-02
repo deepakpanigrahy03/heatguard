@@ -8,7 +8,7 @@ channels use another unit, named in the platform profile.
 
 import glob
 import os
-from typing import Callable, Dict, List, NamedTuple, Optional
+from typing import Any, Callable, Dict, List, NamedTuple, Optional
 
 # Unit conversions to Celsius. "decikelvin" is the GB10 firmware convention
 # (ACPI 2732): the channel reads hundredths of a kelvin, with 0 C = 273.2 K.
@@ -120,4 +120,33 @@ def read_hwmon_power(root):
             out.append(PowerRaw(name, os.path.basename(stem), label.lower().replace(" ", "_") if label else None,
                                 _int(_read(f))))
     return out
+
+
+def read_hwmon_extras(root, device):
+    # type: (str, str) -> Dict[str, Dict[str, Optional[float]]]
+    """Power rails (W), energy counters (J) and plain status files of one hwmon device.
+
+    Kernel ABI units: power*_input in microwatts, energy*_input in microjoules.
+    Status files are any other single-number files the profile names (e.g. prochot).
+    Empty dictionaries when the device is absent.
+    """
+    out = {"power_w": {}, "energy_j": {}, "dir": {}}  # type: Dict[str, Dict[str, Any]]
+    for d in sorted(glob.glob(os.path.join(root, "hwmon*")), key=_natural):
+        if (_read(os.path.join(d, "name")) or "").lower() != device:
+            continue
+        out["dir"] = {"path": d}
+        for kind, scale, key in (("power", 1e6, "power_w"), ("energy", 1e6, "energy_j")):
+            for f in sorted(glob.glob(os.path.join(d, kind + "*_input")), key=_natural):
+                stem = f[:-len("_input")]
+                label = (_read(stem + "_label") or os.path.basename(stem)).lower().replace(" ", "_")
+                raw = _int(_read(f))
+                out[key][label] = None if raw is None else raw / scale
+        break
+    return out
+
+
+def read_status(directory, names):
+    # type: (str, List[str]) -> Dict[str, Optional[int]]
+    """Single-integer status files in one folder (None when unreadable)."""
+    return {n: _int(_read(os.path.join(directory, n))) for n in names}
 

@@ -144,10 +144,11 @@ GN100_HWMON = [
     ("acpi_fan", []),
     ("acpitz", [("temp%d" % (i + 1), None, v, None) for i, v in enumerate(
         [76700, 65600, 74100, 65900, 65700, 76700, 71600])]),
-    ("nvme", [("temp1", "Composite", 56850, 84850, 82850), ("temp2", "Sensor 1", 60850, None),
-              ("temp3", "Sensor 2", 56850, None)]),  # NVMe max/crit as read on the GN100, Dec 2
-    ("mlx5", [("temp1", "asic", 65000, None)]),  # network port limits not read yet: none in the fixture
-    ("mlx5", [("temp1", "asic", 65000, None)]),
+    ("nvme", [("temp1", "Composite", 56850, 84850, 82850), ("temp2", "Sensor 1", 60850, None, 65261850),
+              ("temp3", "Sensor 2", 56850, None, 65261850)]),  # as on the GN100: real Composite limits,
+                                                               # 65535 K placeholders on sensors 1 and 2
+    ("mlx5", [("temp1", "asic", 65000, 105000)]),  # network ports: crit 105 C (GN100, Dec 2)
+    ("mlx5", [("temp1", "asic", 65000, 105000)]),
     ("spbm", [("temp1", "tj_max", 34990, None), ("temp2", "cpu_e_clu0", 33900, None),
               ("temp3", "cpu_p_clu0", 34740, None), ("temp4", "cpu_e_clu1", 33930, None),
               ("temp5", "cpu_p_clu1", 33910, None), ("temp6", "gpu", 34990, None),
@@ -181,6 +182,24 @@ def make_sysfs(base, zones=None, hwmon=None, skip_zones=()):
             if mx:
                 open(os.path.join(d, ch + "_max"), "w").write("%d\n" % mx)
     return thermal, hw
+
+
+GN100_SPBM_POWER = {"sys_total": 61200000, "dc_input": 66000000, "gpu": 50400000, "cpu_p": 2100000}
+GN100_SPBM_STATUS = {"prochot": 1, "pl_level": 1, "tj_max_c": 63}
+
+
+def add_spbm_extras(hwmon_root, power=None, status=None):
+    """Power rails and status files on the fake spbm device (values like the GN100, Dec 2)."""
+    for d in os.listdir(hwmon_root):
+        if open(os.path.join(hwmon_root, d, "name")).read().strip() != "spbm":
+            continue
+        for i, (label, uw) in enumerate(sorted((power or GN100_SPBM_POWER).items()), start=1):
+            open(os.path.join(hwmon_root, d, "power%d_input" % i), "w").write("%d\n" % uw)
+            open(os.path.join(hwmon_root, d, "power%d_label" % i), "w").write(label + "\n")
+        open(os.path.join(hwmon_root, d, "energy1_input"), "w").write("123456000\n")
+        open(os.path.join(hwmon_root, d, "energy1_label"), "w").write("gpu\n")
+        for name, value in (status or GN100_SPBM_STATUS).items():
+            open(os.path.join(hwmon_root, d, name), "w").write("%d\n" % value)
 
 
 def set_zone(thermal_root, index, millic):

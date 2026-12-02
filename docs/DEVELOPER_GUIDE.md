@@ -3,7 +3,7 @@
 For people who build on heatguard: write a sensor source, run the watchdog from their own harness, or change the code. Read [THE_WHOLE_IDEA.md](THE_WHOLE_IDEA.md) first.
 
 ## 1. The code in one table
-Everything is in `python/heatguard/`, standard library only.
+Everything is in `python/heatguard/`. The watchdog and every safety path use the standard library only; `display.py` (the colour screen of `show`) uses [rich](https://github.com/Textualize/rich), which pip installs with heatguard, and a test checks that no safety module imports it.
 
 | module | job |
 |---|---|
@@ -191,6 +191,6 @@ bash validation/acceptance.sh    # 6 crash tests on this machine, about 3 minute
 ## 8. Rules for changes
 * Keep the six promises in [THE_WHOLE_IDEA.md](THE_WHOLE_IDEA.md). A change that weakens one needs a test that shows it still holds.
 * No temperature or limit in code: every number comes from settings.
-* Python 3.9 compatible, standard library only, a docstring on every function, failures logged and never silenced, functions short.
+* Python 3.9 compatible, standard library only (rich only in `display.py`), a docstring on every function, failures logged and never silenced, functions short.
 * New state moves go in `states.TRANSITIONS` with a test.
 * Run both test levels, and add your machine's results to [TEST_MATRIX.md](TEST_MATRIX.md).

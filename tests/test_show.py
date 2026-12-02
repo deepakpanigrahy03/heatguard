@@ -27,7 +27,7 @@ def test_show_groups_points_and_copies(tmp_path):
 def test_show_meanings_and_roles(tmp_path):
     text = screen(tmp_path)
     assert "package max (hottest point of the chip)" in text
-    assert "copy of zone5, read by the firmware" in text
+    assert "copy of zone5, read by the spark_hwmon" in text
     nvme = [ln for ln in text.splitlines() if ln.strip().startswith("nvme.composite")][0]
     assert "SSD: whole-drive temperature" in nvme and "82.85 max" in nvme and "stops batch at its limit" in nvme
     dla = [ln for ln in text.splitlines() if ln.strip().startswith("spbm.dla")][0]

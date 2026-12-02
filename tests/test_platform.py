@@ -46,7 +46,8 @@ def test_gn100_readings(gn100):
     assert r["spbm.dla"].quality == INVALID and r["spbm.dla"].temp_c is None
     nv = r["nvme.composite"]
     assert nv.kind == COMPONENT and nv.limit_c == 82.85 and nv.raw["limit_source"] == "max"  # own warning limit
-    assert nv.raw["crit_c"] == 84.85 and r["mlx5.asic"].limit_c is None  # no limit published: record only
+    assert nv.raw["crit_c"] == 84.85 and r["mlx5.asic"].limit_c == 105.0  # network port crit, GN100 Dec 2
+    assert r["nvme.sensor_1"].limit_c is None  # 65535 K placeholder is not a published limit
     assert r["mlx5.asic"].kind == COMPONENT and r["mlx51.asic"].kind == COMPONENT
     assert r["mt7925_phy0.temp1"].kind == COMPONENT
     assert r["gpu.nvml_temp"].kind == GPU and r["gpu.nvml_temp"].temp_c == 69.0
@@ -67,7 +68,8 @@ def test_alias_disagreement_detected(gn100):
 
 def test_hot_component_never_decides_but_is_flagged(tmp_path):
     import conftest
-    hw = [h if h[0] != "nvme" else ("nvme", [("temp1", "Composite", 99000, 84850, 82850)]) for h in conftest.GN100_HWMON]
+    hot_ssd = ("nvme", [("temp1", "Composite", 99000, 84850, 82850)])
+    hw = [h if h[0] != "nvme" else hot_ssd for h in conftest.GN100_HWMON]
     thermal, hwroot = make_sysfs(str(tmp_path), hwmon=hw)
     src = ProfileSensorSource(load_profile(GB10_PROFILE), thermal, hwroot, None)
     readings = src.read()

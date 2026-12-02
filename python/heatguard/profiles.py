@@ -15,7 +15,7 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple  # noqa: F401  (Dict used in type comments)
 
 from heatguard.gpu import GpuReader, GpuSample
-from heatguard.linux import UNITS, HwmonRaw, read_hwmon, read_text, read_zones
+from heatguard.linux import UNITS, HwmonRaw, read_hwmon, read_hwmon_extras, read_status, read_text, read_zones
 from heatguard.sensors import CHIP, COMPONENT, FAILED, FRESH, GPU, INVALID, Reading, SensorSource
 
 logger = logging.getLogger(__name__)
@@ -94,6 +94,7 @@ class ProfileSensorSource(SensorSource):
         self.chip = profile["chip_sensors"]
         self.gpu_reader = gpu_reader
         self.gpu_last = None  # type: Optional[GpuSample]
+        self.extras_last = {}  # type: Dict[str, Any]  # power rails, energy, status (e.g. PROCHOT)
         lo, hi = self.chip.get("valid_range_c", [None, None])
         self.valid_lo, self.valid_hi = lo, hi
         self._hwmon_specs = {h["name"]: h for h in self.chip.get("hwmon", [])}
@@ -160,12 +161,29 @@ class ProfileSensorSource(SensorSource):
         publishes one, otherwise its critical limit (crit). For an NVMe drive, max is
         WCTEMP (where it starts slowing itself down) and crit is CCTEMP."""
         to_c = UNITS["millicelsius"]
-        max_c = None if h.max_raw is None else to_c(h.max_raw)
-        crit_c = None if h.crit_raw is None else to_c(h.crit_raw)
+        # A device writes a placeholder (e.g. 65535 K, shown as 65261.85 C) for a limit it does not set:
+        # only a limit inside the plausible range counts as published.
+        max_c = _plausible(None if h.max_raw is None else to_c(h.max_raw))
+        crit_c = _plausible(None if h.crit_raw is None else to_c(h.crit_raw))
         limit, source = (max_c, "max") if max_c is not None else (crit_c, "crit" if crit_c is not None else None)
         raw = dict(raw, device=h.device, max_c=max_c, crit_c=crit_c, limit_source=source)
         q = FAILED if value is None else FRESH
         return Reading(name, value if q == FRESH else None, q, now, raw, COMPONENT, name, None, limit)
+
+    def _extras(self):
+        # type: () -> Dict[str, Any]
+        """Power, energy and status files from the device the profile names (e.g. spbm)."""
+        spec = self.profile.get("extras") or {}
+        device = spec.get("device")
+        if not device:
+            return {}
+        found = read_hwmon_extras(self.hwmon_root, device)
+        if not found["dir"]:
+            return {}
+        status = read_status(found["dir"]["path"], list(spec.get("status", {})))
+        if not found["power_w"] and not found["energy_j"] and all(v is None for v in status.values()):
+            return {}  # the device exists but publishes none of these files
+        return {"device": device, "power_w": found["power_w"], "energy_j": found["energy_j"], "status": status}
 
     def _read(self):
         # type: () -> List[Reading]
@@ -175,12 +193,23 @@ class ProfileSensorSource(SensorSource):
         ignore = set(self.profile.get("components", {}).get("ignore", []))
         out = self._zone_readings(now)
         out.extend(self._hwmon_reading(h, now) for h in read_hwmon(self.hwmon_root) if h.device not in ignore)
+        self.extras_last = self._extras()
         if self.gpu_reader is not None:
             self.gpu_last = self.gpu_reader.read()
             q = FRESH if self.gpu_last.temp_c is not None else FAILED
             out.append(Reading("gpu.nvml_temp", self.gpu_last.temp_c, q, now,
                                {"source": self.gpu_last.source}, GPU, "gpu.nvml_temp"))
         return out
+
+
+PLAUSIBLE_LIMIT_C = (1.0, 150.0)  # no real component limit lies outside this range
+
+
+def _plausible(limit_c):
+    # type: (Optional[float]) -> Optional[float]
+    """The limit, or None when it is a placeholder outside the plausible range."""
+    lo, hi = PLAUSIBLE_LIMIT_C
+    return limit_c if limit_c is not None and lo <= limit_c <= hi else None
 
 
 def profile_values(profile):

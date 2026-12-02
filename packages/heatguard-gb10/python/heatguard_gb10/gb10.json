@@ -48,7 +48,7 @@
           "gpu": 5,
           "soc": 6
         },
-        "note": "firmware channels (GN100); same points as the ACPI zones; dla is in another unit and reads invalid"
+        "note": "channels of the spark_hwmon kernel module (antheas/spark_hwmon, device spbm) when it is installed; the same points as the ACPI zones; dla is in another unit and reads invalid"
       },
       {
         "name": "acpitz",
@@ -239,9 +239,47 @@
       "reason": "an NVMe drive above its warning limit (WCTEMP, hwmon max) slows itself and near its critical limit may stop writing: the experiment store is on it. Network ports shut themselves down without damage: recorded only. GN100 drive: max 82.85 C, crit 84.85 C",
       "date": "2026-12-02",
       "source": "GN100 hwmon read, Dec 2; NVMe and ConnectX manuals"
+    },
+    "clock_throttle_mhz": {
+      "value": 1400.0,
+      "provenance": "inferred",
+      "reason": "GPU clock below 1400 MHz under sustained load is the throttled threshold used by the sparkview monitor; healthy GB10 runs near 2400 MHz, degraded units 500-850 MHz",
+      "date": "2026-12-02",
+      "source": "sparkview and spark-gpu-throttle-check documentation"
     }
   },
   "channel_meanings": {
-    "dla": "DLA channel (firmware; reads in another unit)"
+    "dla": "DLA channel (spark_hwmon; another unit)"
+  },
+  "extras": {
+    "device": "spbm",
+    "note": "spark_hwmon kernel module: power rails, energy counters and status, when installed",
+    "status": {
+      "prochot": "PROCHOT: the chip is throttling for heat (0 = normal)",
+      "pl_level": "active power-limit level",
+      "tj_max_c": "rise above ambient, raw (decidegrees per the module documentation)"
+    },
+    "power_meanings": {
+      "sys_total": "whole system",
+      "soc_pkg": "SoC package",
+      "cpu_gpu": "CPU + GPU",
+      "cpu_p": "CPU performance cores",
+      "cpu_e": "CPU efficiency cores",
+      "vcore": "core voltage domain",
+      "dc_input": "DC input (the power brick)",
+      "gpu": "GPU (matches nvidia-smi)",
+      "prereg": "pre-regulator input",
+      "dla": "DLA",
+      "pl1": "power seen by power limit 1",
+      "pl2": "power seen by power limit 2",
+      "syspl1": "power seen by system power limit 1",
+      "syspl2": "power seen by system power limit 2"
+    },
+    "energy_meanings": {
+      "pkg": "package",
+      "cpu_e": "CPU efficiency cores",
+      "cpu_p": "CPU performance cores",
+      "gpu": "GPU"
+    }
   }
 }

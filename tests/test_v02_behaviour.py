@@ -100,6 +100,15 @@ def test_floor_measured_once_per_session(tmp_path):
     rig.dog.lock.release()
 
 
+def test_settle_zero_allowed(tmp_path):
+    rig = floor_rig(tmp_path, floor_settle_s=0.0)
+    rig.sensors.temp_c = 60.0
+    rig.dog.start()
+    rig.run_for(125)
+    assert rig.dog.start_level == 65.0
+    rig.dog.lock.release()
+
+
 def test_floor_meter_with_jittery_ticks():
     """Real ticks are never exactly 1 s apart: the window must still fill."""
     m = FloorMeter(8.0, 0.2, 5)

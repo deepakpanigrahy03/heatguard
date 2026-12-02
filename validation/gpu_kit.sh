@@ -21,6 +21,7 @@ PROFILE="$ROOT/packages/heatguard-gb10/python/heatguard_gb10/gb10.json"
 S=(--set "profile_path=\"$PROFILE\"" --set allow_provisional=true --set "idle_power_source=\"$POWER_SOURCE\""
    --set "state_dir=\"$OUT/state\"" --set "run_dir=\"$OUT/run\"" --set "lock_path=\"$OUT/heatguard.lock\"")
 say() { echo "[gpu-kit $(date +%H:%M:%S)] $*"; }
+why() { grep -E "ERROR|Traceback|Error" "$1" | tail -3 | tr '\n' ' '; }  # the real reason a step failed
 RESULTS=()
 result() { RESULTS+=("$1 $2"); say "RESULT $1: $2"; }
 jget() { python3 -c "import json,sys; d=json.load(open('$1')); print(eval('d'+sys.argv[1]))" "$2"; }
@@ -38,7 +39,10 @@ else result probe "FAIL (see $OUT/probe.json)"; fi
 # 2 baseline
 say "measuring the loaded-idle floor (2-minute flat window) ..."
 python -m heatguard baseline "${S[@]}" --set floor_settle_s=$SETTLE_S > "$OUT/baseline.json" 2> "$OUT/baseline.log"
-if [ "$(jget "$OUT/baseline.json" "['outcome']")" = "ok" ]; then
+BCODE=$?
+if [ $BCODE -ne 0 ] && [ ! -s "$OUT/baseline.json" ]; then
+  result baseline "FAIL (baseline did not run, exit $BCODE: $(why "$OUT/baseline.log"))"; FLOOR=""
+elif [ "$(jget "$OUT/baseline.json" "['outcome']")" = "ok" ]; then
   FLOOR=$(jget "$OUT/baseline.json" "['floor_c']"); IDLEW=$(jget "$OUT/baseline.json" "['idle_power_w']")
   result baseline "PASS (floor $FLOOR C on $(jget "$OUT/baseline.json" "['sensor']"), idle power $IDLEW W, slope $(jget "$OUT/baseline.json" "['slope_c_per_min']") C/min)"
 else result baseline "FAIL (not flat; see $OUT/baseline.log)"; FLOOR=""; fi
@@ -49,7 +53,7 @@ if [ -n "$FLOOR" ] && [ "$IDLEW" != "None" ]; then
      --metrics "$METRICS" > "$OUT/stop_delay.json" 2> "$OUT/stop_delay.log"
   if [ "$(python3 -c "import json; print(json.load(open('$OUT/stop_delay.json'))['stopped'])" 2>/dev/null)" = "True" ]; then
     result stop_delay "PASS (server stopped after client kill; verified idle after $(jget "$OUT/stop_delay.json" "['stop_delay_s']") s)"
-  else result stop_delay "FAIL (GPU not idle within 180 s after the client was killed: see $OUT/stop_delay.json)"; fi
+  else result stop_delay "FAIL (GPU not idle within 180 s after the client was killed: $(why "$OUT/stop_delay.log") see $OUT/stop_delay.json)"; fi
 else result stop_delay "SKIPPED (no baseline)"; fi
 
 # 4 full cycle at a test stop level
@@ -58,16 +62,17 @@ if [ -n "$FLOOR" ]; then
   FMAX=$(python3 -c "print(round($FLOOR + 3, 1))"); RES=$(python3 -c "print(round($FLOOR + 3, 1))")
   say "full cycle: test stop level $STOP C (floor $FLOOR C + 8), load 300 s"
   python -m heatguard run "${S[@]}" --set stop_c=$STOP --set start_cap_c=$CAP --set floor_max_c=$FMAX \
-     --set resume_max_c=$RES --set floor_margin_c=2 --set floor_settle_s=0 --set escalation_stops=10 \
+     --set resume_max_c=$RES --set floor_margin_c=2 --set floor_settle_s=$SETTLE_S --set escalation_stops=10 \
      --set "engine_check_url=\"$URL/metrics\"" --set "engine_check_metrics=$(python3 -c "import json; print(json.dumps('$METRICS'.split(',')))")" \
      --set log_every_s=15 -- python3 validation/load_client.py --url "$URL" --seconds 300 > "$OUT/cycle.log" 2>&1
   CODE=$?
   EV="$OUT/state/events.jsonl"
+  [ -f "$EV" ] || : > "$EV"
   STOPS=$(grep -c '"stop_rule"' "$EV"); VERIFIED=$(grep '"idle_result"' "$EV" | grep -c '"verified": true')
   RESTARTS=$(grep '"transition"' "$EV" | grep -c '"reason": "restart"')
   if [ $CODE -eq 0 ] && [ "$STOPS" -ge 1 ] && [ "$VERIFIED" -ge 1 ] && [ "$RESTARTS" -ge 1 ]; then
     result cycle "PASS ($STOPS stops, $VERIFIED verified idle, $RESTARTS restarts, ended DONE; deciding sensor: $(grep '"stop_rule"' "$EV" | head -1 | python3 -c "import json,sys; e=json.loads(sys.stdin.read()); print(e['sensor'], e['value_c'])"))"
-  else result cycle "FAIL (exit $CODE, $STOPS stops, $VERIFIED verified, $RESTARTS restarts: see $OUT/cycle.log and $EV)"; fi
+  else result cycle "FAIL (exit $CODE, $STOPS stops, $VERIFIED verified, $RESTARTS restarts: $(why "$OUT/cycle.log") see $OUT/cycle.log)"; fi
 else result cycle "SKIPPED (no baseline)"; fi
 
 echo; say "SUMMARY"; for r in "${RESULTS[@]}"; do echo "  $r"; done

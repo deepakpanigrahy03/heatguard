@@ -27,10 +27,10 @@ POSITIVE_KEYS = (
     "tick_s", "log_every_s", "sensor_loss_s", "start_hold_s", "resume_hold_s",
     "escalation_window_s", "stop_grace_s", "idle_placeholder_wait_s",
     "scope_ready_timeout_s", "keeper_stale_s", "keeper_poll_s", "heartbeat_stale_s",
-    "floor_settle_s", "floor_window_s", "floor_max_slope_c_per_min", "floor_timeout_s", "rate_window_s",
+    "floor_window_s", "floor_max_slope_c_per_min", "floor_timeout_s", "rate_window_s",
     "idle_hold_s", "idle_timeout_s", "gpu_query_timeout_s", "engine_check_timeout_s", "alias_tolerance_c",
 )
-NON_NEGATIVE_KEYS = ("floor_margin_c", "component_margin_c", "idle_power_band_w", "idle_util_max_pct")
+NON_NEGATIVE_KEYS = ("floor_settle_s", "floor_margin_c", "component_margin_c", "idle_power_band_w", "idle_util_max_pct")
 INTEGER_KEYS = ("stop_hits", "escalation_stops", "restart_ceiling", "floor_min_points", "rate_min_points")
 CHOICES = {
     "use_systemd_scope": ("auto", "always", "never"),

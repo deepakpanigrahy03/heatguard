@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 (2026-12-01)
+
+Fixed
+- `floor_settle_s` may be 0 ("the server has already settled"); 0.2.0 refused it, so the GPU kit's baseline step could not start (found on the DGX Spark).
+- `validation/gpu_kit.sh` reports the real error line when a step fails, instead of a generic message.
+
 ## 0.2.0 (2026-12-01)
 
 New

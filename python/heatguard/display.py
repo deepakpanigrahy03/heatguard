@@ -16,7 +16,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional
 
-from heatguard.sensors import CHIP, COMPONENT, FRESH, Reading
+from heatguard.sensors import CHIP, COMPONENT, FRESH, GPU, Reading
 from heatguard.show import _value, file_read, limit_text, meaning, prepare, role
 
 ACCENT = "#ff4d5e"  # the heatguard red
@@ -79,7 +79,7 @@ def _header(m, gpu, now_text, clock_limit):
     if hottest is not None:
         name = hottest.label or m["labels"].get(hottest.group, "")
         line = Text("%.1f C   " % hottest.temp_c, style=heat_style(hottest.temp_c, stop))
-        line += Text("%s (%s)" % (hottest.sensor, name), style="grey70")
+        line += Text("%s, %s" % (hottest.sensor, name), style="grey70")
         grid.add_row("hottest", line)
         if stop:
             bar = _bar(hottest.temp_c, stop, 32, heat_style(hottest.temp_c, stop)) + Text("  ")
@@ -90,6 +90,8 @@ def _header(m, gpu, now_text, clock_limit):
     if gpu is not None:
         gtext = Text("%s W   " % ("-" if gpu.power_w is None else "%.1f" % gpu.power_w), style="bold")
         gtext += Text("utilisation %s %%   " % ("-" if gpu.util_pct is None else "%.0f" % gpu.util_pct))
+        if gpu.temp_c is not None:  # NVIDIA's own temperature: shown here, never decides
+            gtext += Text("NVIDIA temp %.0f C (recorded only)   " % gpu.temp_c, style="grey62")
         clock = getattr(gpu, "clock_mhz", None)
         if clock is not None:
             low = bool(clock_limit and gpu.util_pct is not None and gpu.util_pct >= 50 and clock < clock_limit)
@@ -191,7 +193,7 @@ def _power_panel(extras, profile, compact=False):
     prochot = status.get("prochot")
     if prochot:
         badges += Text(" PROCHOT ACTIVE ", style="bold white on " + HOT) + Text("  ")
-        badges += Text("the chip is throttling itself for heat     ", style=HOT)
+        badges += Text("the chip is being throttled (heat or power limit)     ", style=HOT)
     elif prochot is not None:
         badges += Text(" PROCHOT 0 ", style="bold black on " + CALM) + Text("  ") + Text("normal     ", style="grey62")
     for name in ("pl_level", "tj_max_c"):
@@ -234,12 +236,17 @@ def screen(readings, settings, gpu, facts, now_text, extras=None, peaks=None, co
         for g in sorted(peaks):
             line += Text("%s " % g, style="grey70") + Text("%.1f   " % peaks[g], style=heat_style(peaks[g], m["stop"]))
         parts.append(line)
-    if extras and compact:
-        parts.append(_power_panel(extras, m["profile"], compact=True))
-    parts += [_sensor_table(title, rows, m, compact) for title, rows in m["groups"]]
-    if extras and not compact:
-        parts.append(_power_panel(extras, m["profile"]))
-    return Group(*parts)
+    absent = m["profile"].get("extras", {}).get("absent_note") if not extras else None
+    absent_line = Text.assemble(("POWER AND STATUS  ", "bold grey50"), (absent or "", "grey50")) if absent else None
+    if compact:
+        parts.append(_power_panel(extras, m["profile"], compact=True) if extras else absent_line)
+    groups = m["groups"]
+    if compact:  # NVIDIA's temperature is in the header; its own table would only push rows off screen
+        groups = [(title, rows) for title, rows in groups if any(r.kind != GPU for r in rows)]
+    parts += [_sensor_table(title, rows, m, compact) for title, rows in groups]
+    if not compact:
+        parts.append(_power_panel(extras, m["profile"]) if extras else absent_line)
+    return Group(*[p for p in parts if p is not None])
 
 
 def fits(console, renderable):

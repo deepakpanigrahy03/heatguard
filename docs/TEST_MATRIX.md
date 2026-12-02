@@ -50,7 +50,10 @@ Legend: ✅ passed · ❌ failed · ⬜ not yet tested · — not applicable
 | 13 | GN100 power from a spark_hwmon rail | `POWER_SOURCE=hwmon:spbm:gpu gpu_kit.sh` | ⬜ | — (module not installed) | ✅ (unit) |
 | 14 | spark_hwmon power, energy, PROCHOT, power-limit level read and shown (0.2.4) | `heatguard show` | ✅ PROCHOT 1, pl_level 1 at 79.7 C, GPU 50.4 W / 96 % during a batch (Dec 2) | — (module not installed) | ✅ (unit) |
 | 15 | PROCHOT and GPU-clock events, CSV columns, session summary (0.2.4) | unit tests; a GPU run | ⬜ | ⬜ | ✅ (unit) |
-| 16 | `show` in colour; plain when piped, `--plain` or `NO_COLOR` (0.2.4) | `heatguard show`, `heatguard show \| cat` | ⬜ | ⬜ | ✅ (unit, preview) |
+| 16 | `show` in colour; plain when piped, `--plain` or `NO_COLOR` (0.2.4) | `heatguard show`, `heatguard show \| cat` | ✅ (screenshots, Dec 2) | ⬜ | ✅ (unit, preview) |
+| 17 | compact `show --watch` in a short window (0.2.5) | `heatguard show --watch 1` | ✅ (screenshot, Dec 2) | ⬜ | ✅ (unit) |
+| 18 | `heatguard record`: rows, PROCHOT events, summary, Ctrl+C (0.2.6) | `heatguard record --duration 60` | ⬜ | ⬜ | ✅ (unit, CLI on fake sysfs) |
+| 19 | "not available" line without spark_hwmon (0.2.6) | `heatguard show` | — | ⬜ | ✅ (unit) |
 
 ## Report your results
 Run on your machine:

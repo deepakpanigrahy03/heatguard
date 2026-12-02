@@ -42,7 +42,8 @@ def test_colour_screen_content(tmp_path):
 
 def test_no_power_panel_without_spark_hwmon_and_no_throttle_at_full_clock(tmp_path):
     text = _text(tmp_path, clock=2400.0, spbm=False)
-    assert "POWER AND STATUS" not in text and "THROTTLED" not in text
+    assert "not available on this machine: the spark_hwmon kernel module" in text  # auto-detected, said plainly
+    assert "PROCHOT ACTIVE" not in text and "THROTTLED" not in text
 
 
 def test_heat_colours():

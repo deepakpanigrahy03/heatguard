@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.6 (2026-12-02)
+
+New
+- `heatguard record [--out DIR] [--duration S]`: records only, beside any batch. One CSV row per second, change events (`prochot_active` / `prochot_cleared`, `clock_throttled` / `clock_recovered`, alias and component events), `record_started` with the guarded set, and a summary at the end. No lock, no workload, never acts. For logging PROCHOT during runs that heatguard does not supervise.
+- `docs/INTERFACE.md`: the file contract for other programs (A-LEMS): folders, every event kind and field, CSV columns, summary, state, times, ids, sensor roles.
+- Every event carries `wall_ns`, `mono_ns` (integer nanoseconds) and `format` (1); CSV rows carry `wall_ns`; `state.json` and the summary carry `format`.
+- `show`: when the platform expects spark_hwmon but the machine lacks it (e.g. a DGX Spark without the module), one grey line says so in place of the power panel; platforms that never have it show nothing.
+- `show`: NVIDIA's own GPU temperature in the header (recorded only).
+
+Changed
+- PROCHOT wording: "the chip is being throttled (heat or power limit)". The module documents it as thermal throttle status, but the GN100 showed it on at 70.7 C with 130.9 W drawn, so the cause is not certain.
+- The watchdog's change detection (aliases, components, PROCHOT, clock) moved to `signals.py`, shared with `heatguard record`; behaviour unchanged.
+
+Fixed
+- Compact `show --watch`: the empty "RECORDED ONLY" heading no longer takes the last rows.
+- Header: "zone0, package max (...)" instead of nested brackets.
+- README: the caption of the `show` preview now states which values come from which sensor read (the 0.2.4 correction had not been applied).
+
 ## 0.2.5 (2026-12-02)
 
 Fixed

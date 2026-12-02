@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 from heatguard.gpu import GpuSample
 from heatguard.sensors import Reading
 
-FIXED = ["wall", "mono", "state", "hottest_c", "hottest_sensor", "restart_count",
+FIXED = ["wall", "wall_ns", "mono", "state", "hottest_c", "hottest_sensor", "restart_count",
          "gpu_temp_c", "gpu_power_w", "gpu_util_pct", "gpu_source"]
 
 

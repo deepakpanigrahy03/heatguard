@@ -71,12 +71,23 @@ When the optional [spark_hwmon](https://github.com/antheas/spark_hwmon) kernel m
 
 | item | meaning |
 |---|---|
-| `prochot` | 1 when the chip is throttling itself for heat (PROCHOT); 0 is normal. Marked `<-- active` when on |
+| `prochot` | 1 when the chip is being throttled (PROCHOT); 0 is normal. The module documents it as thermal throttle status; on the GN100 it was also on at 70.7 C with 130 W drawn, so the cause may be heat or a power limit. Marked `<-- active` when on |
 | `pl_level` | the active power-limit level |
 | `tj_max_c` | raw value from the module; see its documentation |
 | power rails | 14 rails in watts, largest first: whole system, DC input (the power brick), GPU, SoC package, CPU clusters, the power seen by each power limit |
 
 Without the module the section is simply absent; temperatures and the GPU are read the same way.
+
+### Record without supervising: `heatguard record`
+For a batch that heatguard does not control, or to log a machine while you work on it:
+
+```bash
+heatguard record                                          # until Ctrl+C; files in ~/.local/state/heatguard/record/
+heatguard record --duration 3600 --out ~/hg_record        # one hour, into a folder of your choice
+HEATGUARD_SESSION_ID=batch-42 heatguard record            # tie the files to your batch id
+```
+
+It writes the same files as a watchdog run (one CSV row per second, `events.jsonl` with `prochot_active` / `prochot_cleared`, `clock_throttled` / `clock_recovered`, alias and component events, and a summary at the end), prints a status line every 30 s, and ends cleanly on Ctrl+C or SIGTERM. It takes no machine lock, starts nothing and stops nothing, so it is safe beside any batch, and beside a watchdog. The file fields are in [INTERFACE.md](INTERFACE.md).
 
 ### What it guards
 The first event of every run, `sensors_guarded`, lists for that machine: the sensors that **decide** (and the physical points they cover), the **components** judged against their own limit (with the action: stop or record), and the sensors **only recorded** (with the reason). The same list is in `heatguard probe`. On a GB10: the 7 ACPI zones and their kernel copies (and spark_hwmon copies, when installed) decide; the NVMe drive stops the batch at its own warning limit; network ports and Wi-Fi are recorded; NVML's GPU temperature is recorded but never decides (it reads lower than ACPI zone 5, the GPU zone).

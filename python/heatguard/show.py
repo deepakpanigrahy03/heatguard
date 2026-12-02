@@ -71,9 +71,9 @@ def _value(r):
 def _extras_lines(extras, profile):
     # type: (Dict[str, Any], Dict[str, Any]) -> List[str]
     """Power rails, energy and status from the profile's extras device (spark_hwmon on GB10)."""
-    if not extras:
-        return []
     spec = profile.get("extras") or {}
+    if not extras:  # the profile expects the device but this machine lacks it: say so, plainly
+        return ["POWER AND STATUS: " + spec["absent_note"], ""] if spec.get("absent_note") else []
     status, power = extras.get("status") or {}, extras.get("power_w") or {}
     lines = ["POWER AND STATUS (%s)" % spec.get("note", extras.get("device"))]
     for name, text in (spec.get("status") or {}).items():
@@ -128,8 +128,8 @@ def render(readings, settings, gpu, facts, now_text, extras=None, peaks=None):
                                                       profile.get("validation_status", "-"), machine, now_text)]
     head = "hottest: no valid chip sensor"
     if hottest:
-        head = "hottest: %s %.1f C (%s)" % (hottest.sensor, hottest.temp_c,
-                                             hottest.label or labels.get(hottest.group, ""))
+        head = "hottest: %s %.1f C, %s" % (hottest.sensor, hottest.temp_c,
+                                            hottest.label or labels.get(hottest.group, ""))
     if hottest and stop:
         head += "    stop level %.1f C (%.1f C headroom)" % (stop, stop - hottest.temp_c)
     if gpu is not None:

@@ -7,11 +7,14 @@
   heatguard probe --settings FILE           platform, sensors, decision and GPU, as JSON
   heatguard baseline --settings FILE        measure the loaded-idle floor (server loaded, no requests)
   heatguard show [--watch N] [--plain]      every sensor in a colour table with what it means (reads only)
+  heatguard record [--out DIR] [--duration S]  write samples, PROCHOT and clock events and a summary,
+                                            without supervising anything (safe beside any batch)
 """
 
 import argparse
 import json
 import logging
+import os
 import signal
 import sys
 import time
@@ -43,7 +46,7 @@ def _parser():
     """Shared options on every subcommand."""
     p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show"):
+    for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record"):
         sp = sub.add_parser(name)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -54,6 +57,11 @@ def _parser():
                             help="refresh every SECONDS until Ctrl+C, like watch nvidia-smi")
             sp.add_argument("--plain", action="store_true",
                             help="plain text, no colour (also when piped or NO_COLOR is set)")
+        if name == "record":
+            sp.add_argument("--out", default=None, metavar="DIR",
+                            help="folder for the files (default: <state_dir>/record)")
+            sp.add_argument("--duration", type=float, default=None, metavar="SECONDS",
+                            help="stop after SECONDS (default: until Ctrl+C or SIGTERM)")
     return p
 
 
@@ -199,6 +207,21 @@ def _show_colour(settings, watch):
         return EXIT_OK
 
 
+def cmd_record(settings, out_dir, duration_s):
+    # type: (dict, Optional[str], Optional[float]) -> int
+    """Record only: rows, change events and a summary; Ctrl+C or SIGTERM ends it cleanly."""
+    from heatguard.observe import SignalRecorder
+    source, _ = build_sensors(settings)
+    folder = out_dir or os.path.join(settings["state_dir"], "record")
+    rec = SignalRecorder(settings, source, SystemClock(), folder)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: setattr(rec, "stop_requested", True))
+    logger.info("recording to %s every %.1f s (session %s); Ctrl+C to stop", folder, settings["tick_s"],
+                rec.session_id)
+    rec.run(duration_s)
+    return EXIT_OK
+
+
 def cmd_baseline(settings):
     # type: (dict) -> int
     """Measure the loaded-idle floor once, as the watchdog would before its first start."""
@@ -234,8 +257,8 @@ def main(argv=None):
     if args.cmd == "show":
         logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen, from the very start
     overrides = list(args.set)
-    if args.cmd in ("show", "probe") and not args.settings and not any(o.startswith(("platform=", "sensor_source="))
-                                                                        for o in overrides):
+    named = any(o.startswith(("platform=", "sensor_source=")) for o in overrides)
+    if args.cmd in ("show", "probe", "record") and not args.settings and not named:
         overrides.insert(0, 'platform="auto"')  # reading needs no settings: recognise the machine
     try:
         settings = load_settings(args.settings, overrides=overrides)
@@ -251,6 +274,8 @@ def main(argv=None):
             return cmd_probe(settings)
         if args.cmd == "baseline":
             return cmd_baseline(settings)
+        if args.cmd == "record":
+            return cmd_record(settings, args.out, args.duration)
         if args.cmd == "show":
             try:
                 return cmd_show(settings, args.watch, args.plain)

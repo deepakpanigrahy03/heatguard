@@ -1,0 +1,102 @@
+# heatguard file interface (format 1)
+
+Other programs, such as A-LEMS, learn what heatguard saw and did by **reading the files it writes**, not by importing it. heatguard guards a batch live; a reader judges stored runs afterwards. Files written by heatguard 0.2.6 or newer carry `"format": 1`. The format number goes up only when a field changes meaning or disappears; new fields can appear at any time, so readers should ignore keys they do not know.
+
+## Where the files are
+
+| writer | folder | files |
+|---|---|---|
+| `heatguard run` (watchdog) | `state_dir` (default `~/.local/state/heatguard/`) | `state.json`, `events.jsonl`, `keeper_events.jsonl`, `samples_<session>_<watchdog>.csv`, `summary_<session>_<watchdog>.json` |
+| `heatguard record` (records only, never acts) | `--out DIR` (default `<state_dir>/record/`) | `events.jsonl`, `samples_<session>_<record>.csv`, `summary_<session>_<record>.json` |
+| `heatguard show` | none | writes nothing |
+
+`run_dir` (default `$XDG_RUNTIME_DIR/heatguard/`) holds `heartbeat.json` (rewritten every second while a watchdog lives) and `request.json`. Neither is a record.
+
+## Times
+
+Every event and every CSV row has:
+
+| field | meaning |
+|---|---|
+| `wall` | `time.time()`, seconds since 1970 (float) |
+| `wall_ns` | the same, as integer nanoseconds |
+| `mono` | `time.monotonic()`, seconds since boot (float; per boot, never steps) |
+| `mono_ns` (events) | the same, as integer nanoseconds |
+
+To join with another program's records, use `wall_ns`. Use `mono` only for durations within one boot.
+
+## Identity and linking
+
+- `watchdog_id` (12 hex characters): one watchdog or one recording. `seq` counts from 1 for each id. The pair (`watchdog_id`, `seq`) is unique and makes ingestion idempotent.
+- `session_id`: whatever the caller sets (`--set session_id=...` or the environment variable `HEATGUARD_SESSION_ID`). Otherwise `session-<id>` for a watchdog, `record-<id>` for a recording. **To link heatguard records to an A-LEMS batch, pass the A-LEMS batch or session id here.** heatguard knows nothing of A-LEMS run ids; per-run linking is done by the reader, by `wall_ns`.
+
+## events.jsonl
+
+One JSON object per line. Lines are appended and flushed at once and never rewritten. Common fields: `kind`, `watchdog_id`, `session_id`, `seq`, `wall`, `wall_ns`, `mono`, `mono_ns`, `format`.
+
+| kind | when | extra fields |
+|---|---|---|
+| `watchdog_started` / `record_started` | start | command or out_dir; `record_started` also carries the guarded set (see `sensors_guarded`) |
+| `sensors_guarded` | first watchdog read | `deciding` [sensor, group, label, value_c], `deciding_points`, `components` [sensor, value_c, limit_c, limit_source max/crit, action stop/record], `recorded_only` [sensor, why], `missing_expected_zones` |
+| `transition` | every state change | `from_state`, `to_state`, `reason`. States: WAIT_START, RUNNING, STOPPING, VERIFY_IDLE, COOLING, PAUSED_ALERT, CANCELLED, DONE |
+| `stop_rule` / `rate_rule` / `prochot_stop` / `component_limit` | what started a stop | the deciding `sensor`, `label`, `value_c`; levels |
+| `start_rule_met` / `resume_rule_met` | start or resume allowed | level, deciding sensor |
+| `floor_measured` | loaded-idle floor | `outcome` ok / too_high / not_stable, values |
+| `idle_result` | after a stop | `verified` true/false, `note` |
+| `workload_stopped` / `forced_kill` / `workload_exited` | workload | `forced`, processes, `code` |
+| `monitoring_lost` / `monitoring_restored` | no valid deciding sensor (3 s for a watchdog) | none |
+| `alias_disagreement` / `alias_agreement_restored` | copies of one point disagree | `group`, `spread_c` |
+| `component_hot` / `component_cooled` | a component within the margin of its own limit | `sensor`, `value_c`, `limit_c` |
+| `prochot_active` / `prochot_cleared` | PROCHOT turns on or off (spark_hwmon) | `pl_level`, `tj_max_c`, deciding sensor |
+| `clock_throttled` / `clock_recovered` | GPU clock below `clock_throttle_mhz` under load | `clock_mhz`, `limit_mhz` |
+| `recovery_started`, `survivor_found`, `no_survivor`, `stale_lock`, `previous_boot`, `request_refused`, `launch_failed` | watchdog bookkeeping | see the names |
+| `record_stopped` | recording ends | `ticks` |
+
+A single sensor turning invalid is not an event. Its value is empty in the CSV, and `monitoring_lost` fires when no deciding sensor is valid.
+
+## samples CSV
+
+One row per tick (`tick_s`, default 1 s). The header row is the authority on which columns exist.
+
+| column | meaning |
+|---|---|
+| `wall`, `wall_ns`, `mono` | times (above) |
+| `state` | watchdog state, or `RECORDING` |
+| `hottest_c`, `hottest_sensor` | the deciding reading |
+| `restart_count` | automatic restarts so far |
+| `gpu_temp_c`, `gpu_power_w`, `gpu_util_pct`, `gpu_clock_mhz`, `gpu_source` | GPU from NVML or nvidia-smi |
+| `<sensor>_c`, `<sensor>_raw` | each sensor in C (empty when not valid) and as read |
+| `power_<rail>_w`, `energy_<counter>_j`, `prochot`, `pl_level`, `tj_max_c` | only with spark_hwmon (GB10) |
+
+## summary JSON
+
+Written when the watchdog or the recording ends: `peaks_c` per physical point, `hottest_peak_c`, `max_power_w` per rail, `max_gpu_power_w`, `prochot_ticks` (rows with PROCHOT on), `ticks`, `min_gpu_clock_under_load_mhz`, `stop_reasons`, `verified_idle`, `event_counts`, `final_state`, `heatguard_version`, `format`, plus, for a watchdog, `floor`, `start_level_c`, `stop_c`, `restart_count`, `kernel`, `gpu_name`.
+
+## state.json (watchdog only)
+
+The current state, rewritten atomically on every state change: `watchdog_id`, `session_id`, `command`, `state`, `restart_count`, `last_stop_reason`, `pause_reason`, `supervision`, `workload`, `wall`, `mono`, `boot_id`, `pid`, `start_level_c`, `resume_level_c`, `floor`, `settings_provenance`, `format`. Whether the watchdog is alive is answered by `heartbeat.json` (fresh within `heartbeat_stale_s`).
+
+## Sensor roles
+
+Set by the platform profile (GB10: `packages/heatguard-gb10/python/heatguard_gb10/gb10.json`) and by what the machine publishes:
+
+| role | rule |
+|---|---|
+| decides | kind `chip` and valid; copies of one physical point (`group`) count once |
+| ignored (invalid) | outside the profile's `valid_range_c`, or unreadable |
+| component, stops the batch | another hwmon temperature device whose kind is in `component_stop_devices` (GB10: `nvme`), at its own `max` if published, else `crit` |
+| component, recorded | any other such device; limits outside 1-150 C are placeholders and are not limits |
+| recorded only | NVIDIA's own GPU temperature |
+
+## PROCHOT and power (GB10 with spark_hwmon only)
+
+Read from the hwmon device named `spbm`, created by the optional [spark_hwmon](https://github.com/antheas/spark_hwmon) kernel module: the files `prochot`, `pl_level`, `tj_max_c`, `power*_input` (microwatts) and `energy*_input` (microjoules), once per tick. The module documents `prochot` as "thermal throttle status (0 = normal)" and `pl_level` as the current active power limit level, without defining its values. `tj_max_c` is the rise above ambient in decidegrees. Without the module these columns and events are absent, and `heatguard show` says so.
+
+## Reading the files in Python
+
+```python
+import csv, json
+events = [json.loads(line) for line in open("events.jsonl")]
+throttled = [(e["wall_ns"], e["kind"]) for e in events if e["kind"] in ("prochot_active", "prochot_cleared")]
+rows = list(csv.DictReader(open("samples_<session>_<id>.csv")))
+```

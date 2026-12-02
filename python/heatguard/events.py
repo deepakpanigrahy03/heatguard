@@ -2,7 +2,9 @@
 
 Each line carries the watchdog id and a sequence number that starts at 1 for
 each watchdog instance; the pair is the key for idempotent ingestion later.
-The full recording format arrives in a later step.
+Times: wall and mono in seconds (float), wall_ns and mono_ns as integers. The
+file contract for other programs is docs/INTERFACE.md; FORMAT goes up when a
+field changes meaning or disappears (adding a field does not change it).
 """
 
 import json
@@ -10,6 +12,8 @@ import os
 from typing import Any
 
 from heatguard.statefile import append_line
+
+FORMAT = 1  # version of the file contract (events, state, samples, summary): docs/INTERFACE.md
 
 
 class EventLog(object):
@@ -35,7 +39,9 @@ class EventLog(object):
             The sequence number given to the event.
         """
         self.seq += 1
-        record = dict(fields, watchdog_id=self.watchdog_id, session_id=self.session_id,
-                      seq=self.seq, kind=kind, mono=self.clock.monotonic(), wall=self.clock.wall())
+        mono, wall = self.clock.monotonic(), self.clock.wall()
+        record = dict(fields, watchdog_id=self.watchdog_id, session_id=self.session_id, seq=self.seq, kind=kind,
+                      mono=mono, wall=wall, mono_ns=int(round(mono * 1e9)), wall_ns=int(round(wall * 1e9)),
+                      format=FORMAT)
         append_line(self.path, json.dumps(record, sort_keys=True))
         return self.seq

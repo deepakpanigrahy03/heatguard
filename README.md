@@ -45,7 +45,7 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 
 ![heatguard show on an Acer Veriton GN100](assets/show_preview.svg)
 
-*Drawn from the GN100 sensor values read on Dec 2, 2026, during a batch (PROCHOT on). Green, yellow and red show the headroom to each limit; grey rows are copies of a point already shown.*
+*Acer Veriton GN100, from the values our tests use: temperatures from the sensor read of Dec 1, 2026; GPU power, utilisation, power rails, PROCHOT and the zone0 peak from the read of Dec 2, taken during a batch. Green, yellow and red show the headroom to each limit; grey rows are copies of a point already shown.*
 
 ## 🌡️ What it guards (GB10)
 
@@ -63,7 +63,7 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 
 **These are judged against their own limit:** the NVMe drive (stops the batch at the drive's own warning limit, e.g. 82.85 C on the GN100; a warning event 5 C before), network ports and Wi-Fi (recorded, warning near a published limit, never stop).
 
-**These are recorded and never decide:** NVIDIA's GPU temperature (NVML), which reads about 8 C below ACPI zone 5 on the GN100; the spark_hwmon `dla` channel (another unit, invalid). With spark_hwmon installed, heatguard also records 14 power rails, 4 energy counters, PROCHOT (the chip throttling itself for heat) and the power-limit level every second, and logs when PROCHOT starts and ends.
+**These are recorded and never decide:** NVIDIA's GPU temperature (NVML), which reads about 8 C below ACPI zone 5 on the GN100; the spark_hwmon `dla` channel (another unit, invalid). With spark_hwmon installed, heatguard also records 14 power rails, 4 energy counters, PROCHOT (the chip being throttled; documented by the module as thermal, also seen on at 70.7 C under high power, so heat or a power limit) and the power-limit level every second, and logs when PROCHOT starts and ends.
 
 Every run records the exact guarded set for that machine as its first event (`sensors_guarded`), and `heatguard probe` prints it. A missing expected zone refuses protection; losing every deciding sensor for 3 s stops the work and pauses.
 
@@ -109,6 +109,7 @@ heatguard run --settings examples/gb10.json -- python my_batch.py
 | 5 | `heatguard probe --settings FILE` | the platform, every sensor, the deciding sensor and the GPU, once |
 | 6 | `heatguard baseline --settings FILE` | measure the loaded-idle floor (server loaded, no requests) |
 | 7 | `heatguard show [--watch 1]` | every sensor in a colour table, like `nvidia-smi`: file read, plain meaning, temperature, limit, role, headroom bar, power rails and PROCHOT; no settings needed on a GB10 |
+| 8 | `heatguard record [--out DIR] [--duration S]` | record only, beside any batch: samples every second, PROCHOT and clock events, a summary; never acts, takes no lock |
 
 Any setting can be overridden: `--set stop_c=90` or the environment variable `HEATGUARD_STOP_C=90`.
 
@@ -163,6 +164,7 @@ The GB10 profile is **provisional**: its values come from one GN100 and have not
 | [User guide](docs/USER_GUIDE.md) | install, write settings, run a batch, read pause reasons |
 | [Developer guide](docs/DEVELOPER_GUIDE.md) | write a sensor source, use heatguard from a harness, change the code |
 | [Test matrix](docs/TEST_MATRIX.md) | see every test on every machine; add yours |
+| [File interface](docs/INTERFACE.md) | read heatguard's records from another program (A-LEMS): files, fields, times, ids |
 | [Why heatguard](docs/WHY_HEATGUARD.md) | common approaches (hardware protection, monitors, policy engines, scripts) and how heatguard relates |
 | [Contributing](CONTRIBUTING.md) | report results from your machine, or change the code |
 

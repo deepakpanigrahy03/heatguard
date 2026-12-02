@@ -255,7 +255,7 @@
     "device": "spbm",
     "note": "spark_hwmon kernel module: power rails, energy counters and status, when installed",
     "status": {
-      "prochot": "PROCHOT: the chip is throttling for heat (0 = normal)",
+      "prochot": "PROCHOT: the chip is being throttled (0 = normal). The module documents it as thermal throttle status; it was also seen on at 70.7 C under a high power draw, so the cause may be heat or a power limit",
       "pl_level": "active power-limit level",
       "tj_max_c": "rise above ambient, raw (decidegrees per the module documentation)"
     },
@@ -280,6 +280,7 @@
       "cpu_e": "CPU efficiency cores",
       "cpu_p": "CPU performance cores",
       "gpu": "GPU"
-    }
+    },
+    "absent_note": "not available on this machine: the spark_hwmon kernel module (device spbm) is not installed. Temperatures and protection are not affected; install it for power rails and PROCHOT"
   }
 }

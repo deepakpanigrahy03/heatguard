@@ -16,17 +16,17 @@ import os
 import uuid
 from typing import Any, Dict, List, Optional
 
-from heatguard.events import EventLog
+from heatguard.events import FORMAT, EventLog
 from heatguard.heartbeat import HeartbeatWriter, boot_id
 from heatguard.idle import IdleVerifier
 from heatguard.lock import InstanceLock
-from heatguard.policy import (FloorMeter, RateRule, alias_spreads, components_at_limit, guarded_summary,
-                              hot_components)
+from heatguard.policy import FloorMeter, RateRule, components_at_limit, guarded_summary
 from heatguard.rules import Escalation, HoldTimer, SensorMonitor, StopCounter
 from heatguard.sensors import SensorSource
 from heatguard.statefile import StateFileError, atomic_write_json, read_json
 from heatguard.states import INITIAL_STATES, TERMINAL_STATES, State, check_transition
 from heatguard.record import SessionSummary, flatten_extras
+from heatguard.signals import SignalTracker
 from heatguard.workload import LaunchError, WorkloadHandle
 
 logger = logging.getLogger(__name__)
@@ -83,12 +83,9 @@ class Watchdog(object):
         self.resume_level = settings["resume_max_c"] if fixed else None  # type: Optional[float]
         self.floor = None  # type: Optional[Dict[str, Any]]
         self.hottest = None  # type: Any
-        self.hot_now = []  # type: List[Any]
         self.at_limit = []  # type: List[Any]
-        self._alias_flagged, self._hot_flagged = set(), set()  # type: set, set
         self._started_mono = clock.monotonic()
         self.summary = SessionSummary()
-        self._prochot_on, self._clock_low = False, False
         self._build_rules()
 
     def _build_rules(self):
@@ -118,6 +115,7 @@ class Watchdog(object):
         if incomplete:
             self.session_id = previous.get("session_id") or self.session_id
         self.events = EventLog(self.paths["events"], self.id, self.session_id, self.clock)
+        self.signals = SignalTracker(self.events, self.s)
         self.events.emit("watchdog_started", pid=os.getpid(), command=self.command,
                          supervision=self.launcher.supervision, test_mode=bool(self.s["test_mode"]))
         if stale:
@@ -218,7 +216,7 @@ class Watchdog(object):
             "workload": self.handle.to_state() if self.handle else None,
             "mono": self.clock.monotonic(), "wall": self.clock.wall(), "boot_id": boot_id(),
             "pid": os.getpid(), "start_level_c": self.start_level, "resume_level_c": self.resume_level,
-            "floor": self.floor, "settings_provenance": self.s.get("_provenance"),
+            "floor": self.floor, "settings_provenance": self.s.get("_provenance"), "format": FORMAT,
         })
 
     # ----- the tick -----------------------------------------------------------
@@ -256,7 +254,6 @@ class Watchdog(object):
             self._was_lost = lost
         self.hottest = hottest if hottest is not None and not lost else None
         self._check_extras(readings or [])
-        self._check_hardware_signals()
         self._record(readings)
         return self.hottest.temp_c if self.hottest is not None else None
 
@@ -270,37 +267,10 @@ class Watchdog(object):
 
     def _check_extras(self, readings):
         # type: (List[Any]) -> None
-        """Alias disagreement and hot components: one event when each starts and ends."""
-        spreads = dict(alias_spreads(readings, self.s["alias_tolerance_c"]))
-        for group in set(spreads) ^ self._alias_flagged:
-            kind = "alias_disagreement" if group in spreads else "alias_agreement_restored"
-            self.events.emit(kind, group=group, spread_c=spreads.get(group))
-        self._alias_flagged = set(spreads)
-        self.hot_now = hot_components(readings, self.s["component_margin_c"])
+        """Signals that start and end (aliases, components, PROCHOT, clock) and components at their limit."""
+        self.signals.update(readings, getattr(self.sensors, "extras_last", None) or {},
+                            getattr(self.sensors, "gpu_last", None), self._decider())
         self.at_limit = components_at_limit(readings, self.s["component_stop_devices"])
-        names = {r.sensor: r for r in self.hot_now}
-        for name in set(names) ^ self._hot_flagged:
-            r = names.get(name)
-            self.events.emit("component_hot" if r else "component_cooled", sensor=name,
-                             value_c=r.temp_c if r else None, limit_c=r.limit_c if r else None)
-        self._hot_flagged = set(names)
-
-    def _check_hardware_signals(self):
-        # type: () -> None
-        """PROCHOT (spark_hwmon) and a low GPU clock under load: one event when each starts and ends."""
-        extras = getattr(self.sensors, "extras_last", None) or {}
-        prochot = bool((extras.get("status") or {}).get("prochot"))
-        if prochot != self._prochot_on:
-            self.events.emit("prochot_active" if prochot else "prochot_cleared",
-                             pl_level=(extras.get("status") or {}).get("pl_level"), **self._decider())
-            self._prochot_on = prochot
-        gpu, limit = getattr(self.sensors, "gpu_last", None), self.s["clock_throttle_mhz"]
-        low = bool(limit and gpu is not None and gpu.clock_mhz and gpu.util_pct is not None
-                   and gpu.util_pct >= self.s["clock_check_util_pct"] and gpu.clock_mhz < limit)
-        if low != self._clock_low:
-            self.events.emit("clock_throttled" if low else "clock_recovered",
-                             clock_mhz=gpu.clock_mhz if gpu else None, limit_mhz=limit)
-            self._clock_low = low
 
     def _record(self, readings):
         # type: (Optional[List[Any]]) -> None
@@ -308,7 +278,8 @@ class Watchdog(object):
         if self.recorder is None:
             return
         d = self._decider()
-        base = {"wall": round(self.clock.wall(), 3), "mono": round(self.clock.monotonic(), 3),
+        wall = self.clock.wall()
+        base = {"wall": round(wall, 3), "wall_ns": int(round(wall * 1e9)), "mono": round(self.clock.monotonic(), 3),
                 "state": self.state.value if self.state else "", "hottest_c": d["value_c"],
                 "hottest_sensor": d["sensor"], "restart_count": self.restart_count}
         extras = getattr(self.sensors, "extras_last", None) or {}
@@ -453,7 +424,7 @@ class Watchdog(object):
             self.escalation.record(now)
             self.events.emit("rate_rule", projected_c=self.rate.last_projection, **self._decider())
             self._begin_stop("rate_of_rise", pause=False)
-        elif self._prochot_on and self.s["prochot_stop"]:
+        elif self.signals.prochot_on and self.s["prochot_stop"]:
             self.events.emit("prochot_stop", **self._decider())
             self._begin_stop("prochot", pause=False)
         elif self.at_limit:
@@ -576,7 +547,7 @@ class Watchdog(object):
         header = {"watchdog_id": self.id, "session_id": self.session_id, "final_state": self.state.value,
                   "heatguard_version": __version__, "kernel": pf.release(), "gpu_name": gpu.name if gpu else None,
                   "floor": self.floor, "start_level_c": self.start_level, "stop_c": self.s["stop_c"],
-                  "restart_count": self.restart_count}
+                  "restart_count": self.restart_count, "format": FORMAT}
         path = self.recorder.path.replace("samples_", "summary_").replace(".csv", ".json")
         self.summary.write(path, header, mine)
         logger.info("session summary: %s", path)

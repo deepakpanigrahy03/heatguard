@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 (2026-12-02)
+
+New
+- `heatguard show [--watch N]`: every sensor in a table, like `nvidia-smi`: the file it reads, what it measures in plain words, temperature, its own limit and its role; each physical point with its copies underneath; no settings needed on a GB10 (`show` and `probe` recognise the machine).
+- GB10 profile: plainer zone meanings and a meaning for the firmware `dla` channel.
+
 ## 0.2.2 (2026-12-02)
 
 New

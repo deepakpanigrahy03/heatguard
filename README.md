@@ -83,7 +83,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e '.[test]' -e packages/heatguard-gb10   # core + the GB10 platform
 python -m pytest                      # no hardware needed, about 15 seconds
 bash validation/acceptance.sh         # the crash tests on this machine, about 3 minutes, no GPU
-heatguard probe --settings examples/gb10.json         # what heatguard sees on this machine
+heatguard show                                        # every sensor, with what it means
 ```
 
 Run a workload under the watchdog (GB10, model server loaded and idle for 5 minutes first):
@@ -102,6 +102,7 @@ heatguard run --settings examples/gb10.json -- python my_batch.py
 | 4 | `heatguard cancel --settings FILE` | stop the workload and end the batch |
 | 5 | `heatguard probe --settings FILE` | the platform, every sensor, the deciding sensor and the GPU, once |
 | 6 | `heatguard baseline --settings FILE` | measure the loaded-idle floor (server loaded, no requests) |
+| 7 | `heatguard show [--watch 1]` | every sensor in a table, like `nvidia-smi`: file read, plain meaning, temperature, limit, role; no settings needed on a GB10 |
 
 Any setting can be overridden: `--set stop_c=90` or the environment variable `HEATGUARD_STOP_C=90`.
 

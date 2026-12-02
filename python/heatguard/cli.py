@@ -6,6 +6,7 @@
   heatguard cancel --settings FILE          stop the workload and end the batch
   heatguard probe --settings FILE           platform, sensors, decision and GPU, as JSON
   heatguard baseline --settings FILE        measure the loaded-idle floor (server loaded, no requests)
+  heatguard show [--watch N]                every sensor in a table with what it means (reads only)
 """
 
 import argparse
@@ -25,6 +26,7 @@ from heatguard.parts import build_power, build_sensors, build_verifier, protecti
 from heatguard.policy import FloorMeter, alias_spreads, guarded_summary
 from heatguard.profiles import machine_facts
 from heatguard.record import SamplesCsv
+from heatguard.show import render
 from heatguard.settings import SettingsError, load_settings
 from heatguard.statefile import atomic_write_json, read_json
 from heatguard.states import State
@@ -41,12 +43,15 @@ def _parser():
     """Shared options on every subcommand."""
     p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "status", "resume", "cancel", "probe", "baseline"):
+    for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show"):
         sp = sub.add_parser(name)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
         if name == "run":
             sp.add_argument("command", nargs=argparse.REMAINDER)
+        if name == "show":
+            sp.add_argument("--watch", type=float, default=None, metavar="SECONDS",
+                            help="refresh every SECONDS until Ctrl+C, like watch nvidia-smi")
     return p
 
 
@@ -128,6 +133,27 @@ def cmd_probe(settings):
     return EXIT_OK
 
 
+def cmd_show(settings, watch):
+    # type: (dict, Optional[float]) -> int
+    """The sensor table, once or every `watch` seconds."""
+    source, gpu = build_sensors(settings)
+    power = build_power(settings, gpu)
+    facts = None
+    while True:
+        readings = source.read()
+        sample = power.read()
+        facts = facts or machine_facts(sample.name)
+        screen = render(readings, settings, sample, facts, time.strftime("%Y-%m-%d %H:%M:%S"))
+        sys.stdout.write(("\033[H\033[2J" if watch else "") + screen + "\n")
+        sys.stdout.flush()
+        if not watch:
+            return EXIT_OK
+        try:
+            time.sleep(watch)
+        except KeyboardInterrupt:
+            return EXIT_OK
+
+
 def cmd_baseline(settings):
     # type: (dict) -> int
     """Measure the loaded-idle floor once, as the watchdog would before its first start."""
@@ -160,8 +186,12 @@ def main(argv=None):
     """Entry point for the heatguard command."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    overrides = list(args.set)
+    if args.cmd in ("show", "probe") and not args.settings and not any(o.startswith(("platform=", "sensor_source="))
+                                                                        for o in overrides):
+        overrides.insert(0, 'platform="auto"')  # reading needs no settings: recognise the machine
     try:
-        settings = load_settings(args.settings, overrides=args.set)
+        settings = load_settings(args.settings, overrides=overrides)
     except (SettingsError, OSError) as e:
         logger.error("settings: %s", e)
         return EXIT_REFUSED
@@ -174,6 +204,12 @@ def main(argv=None):
             return cmd_probe(settings)
         if args.cmd == "baseline":
             return cmd_baseline(settings)
+        if args.cmd == "show":
+            logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen
+            try:
+                return cmd_show(settings, args.watch)
+            except KeyboardInterrupt:
+                return EXIT_OK
         return cmd_request(settings, args.cmd)
     except AlreadyRunning as e:
         logger.error("%s", e)

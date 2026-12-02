@@ -41,6 +41,16 @@ It prints the platform, the profile status, the reason protection would be refus
 
 Every operator value overrides the profile's; `probe` and the state file show the provenance of each value (`default`, `profile:inferred`, `operator`).
 
+### See every sensor: `heatguard show`
+Like `nvidia-smi`, but for temperatures. On a GB10 it needs no settings file:
+
+```bash
+heatguard show              # once
+heatguard show --watch 1    # refresh every second until Ctrl+C
+```
+
+The header gives the platform, the hottest sensor, the headroom to the stop level, and GPU power and utilisation. Then one row per sensor: heatguard's name, the file it reads (its machine name, e.g. `thermal/thermal_zone0/temp`), what it measures in plain words, the temperature, its own limit if it has one, and its role (decides, stops the batch at its limit, recorded, or ignored and why). Each physical point comes first with its copies underneath. It only reads, so it is safe to run during a batch.
+
 ### What it guards
 The first event of every run, `sensors_guarded`, lists for that machine: the sensors that **decide** (and the physical points they cover), the **components** judged against their own limit (with the action: stop or record), and the sensors **only recorded** (with the reason). The same list is in `heatguard probe`. On a GB10: the 7 ACPI zones and their firmware and kernel copies decide; the NVMe drive stops the batch at its own warning limit; network ports and Wi-Fi are recorded; NVML's GPU temperature is recorded but never decides (it reads lower than the firmware's GPU zone).
 

@@ -26,13 +26,13 @@
     ],
     "missing_policy": "refuse",
     "zone_labels": {
-      "0": "package max",
+      "0": "package max (hottest point of the chip)",
       "1": "CPU efficiency cluster 0",
       "2": "CPU performance cluster 0",
       "3": "CPU efficiency cluster 1",
       "4": "CPU performance cluster 1",
       "5": "GPU",
-      "6": "SoC"
+      "6": "SoC (rest of the chip)"
     },
     "hwmon": [
       {
@@ -240,5 +240,8 @@
       "date": "2026-12-02",
       "source": "GN100 hwmon read, Dec 2; NVMe and ConnectX manuals"
     }
+  },
+  "channel_meanings": {
+    "dla": "DLA channel (firmware; reads in another unit)"
   }
 }

@@ -130,7 +130,8 @@ class ProfileSensorSource(SensorSource):
             value = None if z.raw is None else UNITS["millicelsius"](z.raw)
             q = self._quality(value)
             out.append(Reading("zone%d" % z.index, value if q == FRESH else None, q, now,
-                               {"raw": z.raw, "unit": "millicelsius", "type": z.type, "value_c": value},
+                               {"raw": z.raw, "unit": "millicelsius", "type": z.type, "value_c": value,
+                                "path": "%s/thermal_zone%d/temp" % (self.thermal_root, z.index)},
                                CHIP, "zone%d" % z.index, labels.get(str(z.index))))
         return out
 
@@ -143,7 +144,8 @@ class ProfileSensorSource(SensorSource):
         name = "%s.%s" % (prefix, key)
         unit = spec["unit"] if spec else "millicelsius"
         value = None if h.raw is None else UNITS[unit](h.raw)
-        raw = {"raw": h.raw, "unit": unit, "channel": h.channel, "value_c": value}
+        raw = {"raw": h.raw, "unit": unit, "channel": h.channel, "value_c": value, "path": h.path,
+               "device": h.device, "label": h.label}
         if spec is None:
             return self._component(name, value, raw, h, now)
         alias = spec.get("aliases", {}).get(key)

@@ -5,4 +5,4 @@ atomic state file, recovery, keeper process, heartbeat and event log.
 Verified idle, profiles, the rate-of-rise rule and recording come later.
 """
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"

@@ -7,7 +7,7 @@ channels that report the same points, and the policy values with provenance.
 
 import os
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"
 
 PROFILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gb10.json")
 

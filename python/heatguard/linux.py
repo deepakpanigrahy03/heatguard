@@ -36,6 +36,7 @@ class HwmonRaw(NamedTuple):
     raw: Optional[int]
     crit_raw: Optional[int]
     max_raw: Optional[int] = None  # the device's own warning limit, when published (e.g. NVMe WCTEMP)
+    path: Optional[str] = None  # the file read, for people: e.g. /sys/class/hwmon/hwmon7/temp1_input
 
 
 def _read(path):
@@ -86,7 +87,8 @@ def read_hwmon(root):
             stem = f[:-len("_input")]
             label = _read(stem + "_label")
             out.append(HwmonRaw(name, index, os.path.basename(stem), label.lower().replace(" ", "_") if label
-                                else None, _int(_read(f)), _int(_read(stem + "_crit")), _int(_read(stem + "_max"))))
+                                else None, _int(_read(f)), _int(_read(stem + "_crit")), _int(_read(stem + "_max")),
+                                f))
     return out
 
 

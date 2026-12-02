@@ -40,7 +40,7 @@ def test_decikelvin_conversion_matches_live_data():
 def test_gn100_readings(gn100):
     src, _, _ = gn100
     r = {x.sensor: x for x in src.read()}
-    assert r["zone0"].temp_c == 76.6 and r["zone0"].label == "package max" and r["zone0"].kind == CHIP
+    assert r["zone0"].temp_c == 76.6 and r["zone0"].label.startswith("package max") and r["zone0"].kind == CHIP
     assert r["spbm.tj_max"].temp_c == pytest.approx(76.7) and r["spbm.tj_max"].group == "zone0"
     assert r["spbm.gpu"].group == "zone5" and r["acpitz.temp6"].group == "zone5"
     assert r["spbm.dla"].quality == INVALID and r["spbm.dla"].temp_c is None

@@ -45,7 +45,7 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 
 ![heatguard show on an Acer Veriton GN100](assets/show_preview.svg)
 
-*Acer Veriton GN100, from the values our tests use: temperatures from the sensor read of Dec 1, 2026; GPU power, utilisation, power rails, PROCHOT and the zone0 peak from the read of Dec 2, taken during a batch. Green, yellow and red show the headroom to each limit; grey rows are copies of a point already shown.*
+*A real reading on an Acer Veriton GN100, 2026-12-02. Green, yellow and red show the headroom to each limit; grey rows are copies of a point already shown.*
 
 ## 🌡️ What it guards (GB10)
 

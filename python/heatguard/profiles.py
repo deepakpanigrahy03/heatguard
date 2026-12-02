@@ -66,13 +66,31 @@ def discover_platforms():
 def machine_facts(gpu_name):
     # type: (Optional[str]) -> Dict[str, Optional[str]]
     """What identification looks at."""
+    import platform as pf
+    devices = sorted({(h.device or "") for h in read_hwmon("/sys/class/hwmon")}) if sys.platform.startswith(
+        "linux") else []
     return {"gpu_name": gpu_name, "dmi_product": read_text(DMI_PRODUCT),
-            "device_tree_model": read_text(DEVICE_TREE_MODEL), "os": sys.platform}
+            "device_tree_model": read_text(DEVICE_TREE_MODEL), "os": sys.platform, "arch": pf.machine(),
+            "hwmon_devices": devices}
+
+
+def _requirements_met(requires, facts):
+    # type: (Dict[str, List[str]], Dict[str, Any]) -> bool
+    """A profile's "requires": every key must match (os and arch by value, hwmon_devices any present)."""
+    for key, allowed in requires.items():
+        fact = facts.get(key)
+        if key == "hwmon_devices":
+            if not set(allowed) & set(fact or []):
+                return False
+        elif fact not in allowed:
+            return False
+    return True
 
 
 def identify(profiles, facts):
     # type: (Dict[str, Dict[str, Any]], Dict[str, Optional[str]]) -> Optional[str]
-    """The first platform whose identity matches the GPU name, DMI product or device tree model."""
+    """The first platform whose identity matches the GPU name, DMI product or device tree model;
+    then the first whose "requires" (os, arch, hwmon devices) all match (x86, macOS)."""
     keys = (("gpu_names", "gpu_name"), ("dmi_product_names", "dmi_product"),
             ("device_tree_models", "device_tree_model"))
     for name, profile in sorted(profiles.items()):
@@ -80,6 +98,10 @@ def identify(profiles, facts):
         for list_key, fact_key in keys:
             if facts.get(fact_key) and facts[fact_key] in ident.get(list_key, []):
                 return name
+    for name, profile in sorted(profiles.items()):
+        requires = profile["identity"].get("requires")
+        if requires and _requirements_met(requires, facts):
+            return name
     return None
 
 
@@ -103,7 +125,9 @@ class ProfileSensorSource(SensorSource):
         # type: () -> List[int]
         """Expected zone indexes absent on this machine (checked before protecting)."""
         present = {z.index for z in read_zones(self.thermal_root) if self._zone_wanted(z.type)}
-        return [i for i in self.chip.get("expected_zones", []) if i not in present]
+        missing = [i for i in self.chip.get("expected_zones", []) if i not in present]  # type: List[Any]
+        devices = {h.device for h in read_hwmon(self.hwmon_root)}
+        return missing + ["hwmon %s" % d for d in self.chip.get("expected_hwmon", []) if d not in devices]
 
     def _zone_wanted(self, zone_type):
         # type: (str) -> bool
@@ -123,7 +147,7 @@ class ProfileSensorSource(SensorSource):
     def _zone_readings(self, now):
         # type: (float) -> List[Reading]
         """ACPI zones of the profile's types; each is its own alias group."""
-        labels = self.chip.get("zone_labels", {})
+        labels, type_labels = self.chip.get("zone_labels", {}), self.chip.get("zone_type_labels", {})
         out = []
         for z in read_zones(self.thermal_root):
             if not self._zone_wanted(z.type):
@@ -133,7 +157,7 @@ class ProfileSensorSource(SensorSource):
             out.append(Reading("zone%d" % z.index, value if q == FRESH else None, q, now,
                                {"raw": z.raw, "unit": "millicelsius", "type": z.type, "value_c": value,
                                 "path": "%s/thermal_zone%d/temp" % (self.thermal_root, z.index)},
-                               CHIP, "zone%d" % z.index, labels.get(str(z.index))))
+                               CHIP, "zone%d" % z.index, labels.get(str(z.index)) or type_labels.get(z.type)))
         return out
 
     def _hwmon_reading(self, h, now):
@@ -154,8 +178,7 @@ class ProfileSensorSource(SensorSource):
         q = self._quality(value)
         return Reading(name, value if q == FRESH else None, q, now, raw, CHIP, group)
 
-    @staticmethod
-    def _component(name, value, raw, h, now):
+    def _component(self, name, value, raw, h, now):
         # type: (str, Optional[float], Dict[str, Any], HwmonRaw, float) -> Reading
         """A component judged against its own limit: its warning limit (max) when it
         publishes one, otherwise its critical limit (crit). For an NVMe drive, max is
@@ -167,7 +190,7 @@ class ProfileSensorSource(SensorSource):
         crit_c = _plausible(None if h.crit_raw is None else to_c(h.crit_raw))
         limit, source = (max_c, "max") if max_c is not None else (crit_c, "crit" if crit_c is not None else None)
         raw = dict(raw, device=h.device, max_c=max_c, crit_c=crit_c, limit_source=source)
-        q = FAILED if value is None else FRESH
+        q = self._quality(value)  # e.g. a laptop's unused channels read 0 C: invalid, not cool
         return Reading(name, value if q == FRESH else None, q, now, raw, COMPONENT, name, None, limit)
 
     def _extras(self):
@@ -196,6 +219,8 @@ class ProfileSensorSource(SensorSource):
         self.extras_last = self._extras()
         if self.gpu_reader is not None:
             self.gpu_last = self.gpu_reader.read()
+            if self.profile.get("nvidia_gpu") == "auto" and self.gpu_last.source == "none":
+                return out  # no NVIDIA card on this machine: no GPU row, not a failed sensor
             q = FRESH if self.gpu_last.temp_c is not None else FAILED
             out.append(Reading("gpu.nvml_temp", self.gpu_last.temp_c, q, now,
                                {"source": self.gpu_last.source}, GPU, "gpu.nvml_temp"))
@@ -212,14 +237,38 @@ def _plausible(limit_c):
     return limit_c if limit_c is not None and lo <= limit_c <= hi else None
 
 
-def profile_values(profile):
-    # type: (Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, str]]
-    """Settings from a profile, and the provenance of each."""
+def profile_values(profile, hwmon_root="/sys/class/hwmon"):
+    # type: (Dict[str, Any], str) -> Tuple[Dict[str, Any], Dict[str, str]]
+    """Settings from a profile, and the provenance of each.
+
+    A value may be derived from a limit the chip publishes: {"value": fallback,
+    "from_limit": {"device", "label", "limit": "crit"|"max", "minus_c"}}. The published
+    limit minus minus_c is used when it can be read and is plausible; otherwise the fallback.
+    """
     values, provenance = {}, {}
     for key, entry in profile["values"].items():
         values[key] = entry["value"] if isinstance(entry, dict) else entry
         provenance[key] = "profile:%s" % (entry.get("provenance", "unknown") if isinstance(entry, dict) else "unknown")
+        rule = entry.get("from_limit") if isinstance(entry, dict) else None
+        if rule:
+            limit = _published_limit(hwmon_root, rule)
+            if limit is not None:
+                values[key] = round(limit - rule.get("minus_c", 0.0), 2)
+                provenance[key] = "profile:published %s %s %s %.2f C minus %s C" % (
+                    rule["device"], rule["label"], rule.get("limit", "crit"), limit, rule.get("minus_c", 0.0))
+            else:
+                provenance[key] += " (published limit not readable: fallback)"
     return values, provenance
+
+
+def _published_limit(hwmon_root, rule):
+    # type: (str, Dict[str, Any]) -> Optional[float]
+    """The max or crit of one hwmon channel, in C, when present and plausible."""
+    for h in read_hwmon(hwmon_root):
+        if h.device == rule["device"] and (h.label or h.channel) == rule["label"]:
+            raw = h.crit_raw if rule.get("limit", "crit") == "crit" else h.max_raw
+            return _plausible(None if raw is None else UNITS["millicelsius"](raw))
+    return None
 
 
 def find_profile(name, profile_path):

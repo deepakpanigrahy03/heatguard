@@ -124,7 +124,7 @@ def _profile_layer(user, defaults):
         profile = profiles.load_profile(profiles.find_profile(None if platform == "auto" else platform, path))
     except (OSError, ValueError) as e:
         raise SettingsError("platform profile: %s" % e)
-    values, provenance = profiles.profile_values(profile)
+    values, provenance = profiles.profile_values(profile, user.get("hwmon_root", defaults["hwmon_root"]))
     for key in values:
         if key not in defaults:
             raise SettingsError("profile %s sets unknown setting %r" % (profile["_path"], key))

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heatguard"
-version = "0.2.6"
+version = "0.3.0"
 description = "Thermal safety for long AI workloads: a crash-safe watchdog that stops, verifies, cools and resumes"
 readme = "README.md"
 license = "MIT"
@@ -23,6 +23,7 @@ classifiers = [
   "Intended Audience :: Science/Research",
   "Intended Audience :: Developers",
   "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Topic :: System :: Monitoring",

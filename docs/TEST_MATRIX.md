@@ -62,3 +62,13 @@ python -m pytest
 bash validation/acceptance.sh
 ```
 and open an issue with the "Test report" template: paste the SUMMARY block and your machine's name, OS and Python version.
+
+## x86 and Mac (0.3.0)
+
+| # | test | how | ThinkPad 20TD (x86) | Mac mini M4 | simulated |
+|---|---|---|---|---|---|
+| X1 | sensors read, roles right | `heatguard show` | ✅ read Dec 2 (built from it) | ✅ pressure read Dec 2 | ✅ (unit, from the real reads) |
+| X2 | stop level from the published limit | `heatguard probe` | ⬜ | — | ✅ (100 C -> 90, 105 C -> 95) |
+| X3 | full cycle: stop, idle verified, cool, restart | `heatguard run` with a load | ⬜ | ⬜ | ✅ (heatguard run on the ThinkPad's files) |
+| X4 | crash tests | `validation/acceptance.sh` | ⬜ | ⬜ (macOS: process groups) | — |
+

@@ -1,0 +1,196 @@
+{
+  "platform": "x86-intel",
+  "description": "Linux on Intel x86 CPUs (laptops and desktops) with the coretemp driver; tested on a Lenovo ThinkPad 20TD",
+  "validation_status": "provisional",
+  "identity": {
+    "gpu_names": [],
+    "dmi_product_names": [],
+    "device_tree_models": [],
+    "requires": {
+      "os": [
+        "linux"
+      ],
+      "arch": [
+        "x86_64"
+      ],
+      "hwmon_devices": [
+        "coretemp"
+      ]
+    }
+  },
+  "nvidia_gpu": "auto",
+  "chip_sensors": {
+    "thermal_zone_types": [
+      "x86_pkg_temp"
+    ],
+    "expected_zones": [],
+    "expected_hwmon": [
+      "coretemp"
+    ],
+    "missing_policy": "refuse",
+    "zone_type_labels": {
+      "x86_pkg_temp": "CPU package (kernel thermal zone)"
+    },
+    "hwmon": [
+      {
+        "name": "coretemp",
+        "unit": "millicelsius",
+        "optional": false,
+        "aliases": {},
+        "note": "Intel's per-core and package temperatures (coretemp driver)"
+      }
+    ],
+    "valid_range_c": [
+      1.0,
+      150.0
+    ]
+  },
+  "components": {
+    "ignore": [
+      "acpi_fan"
+    ]
+  },
+  "channel_meanings": {
+    "package_id_0": "CPU package (hottest point of the CPU)",
+    "core_0": "CPU core 0",
+    "core_1": "CPU core 1",
+    "core_2": "CPU core 2",
+    "core_3": "CPU core 3"
+  },
+  "values": {
+    "stop_c": {
+      "value": 90.0,
+      "provenance": "published",
+      "reason": "the CPU's own critical limit (coretemp crit, Intel TjMax) minus 10 C; 90 C when the limit cannot be read",
+      "date": "2026-12-02",
+      "source": "coretemp crit (ThinkPad 20TD: 100 C)",
+      "from_limit": {
+        "device": "coretemp",
+        "label": "package_id_0",
+        "limit": "crit",
+        "minus_c": 10.0
+      }
+    },
+    "stop_hits": {
+      "value": 2,
+      "provenance": "inferred",
+      "reason": "two readings in a row, as on GB10",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "start_mode": "fixed",
+    "start_max_c": {
+      "value": 70.0,
+      "provenance": "inferred",
+      "reason": "start or resume only 20 C below the stop level",
+      "date": "2026-12-02",
+      "source": "design v1.2",
+      "from_limit": {
+        "device": "coretemp",
+        "label": "package_id_0",
+        "limit": "crit",
+        "minus_c": 30.0
+      }
+    },
+    "resume_max_c": {
+      "value": 70.0,
+      "provenance": "inferred",
+      "reason": "20 C below the stop level",
+      "date": "2026-12-02",
+      "source": "design v1.2",
+      "from_limit": {
+        "device": "coretemp",
+        "label": "package_id_0",
+        "limit": "crit",
+        "minus_c": 30.0
+      }
+    },
+    "start_hold_s": {
+      "value": 10.0,
+      "provenance": "inferred",
+      "reason": "start level held for 10 s",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "resume_hold_s": {
+      "value": 30.0,
+      "provenance": "inferred",
+      "reason": "resume level held for 30 s",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "sensor_loss_s": {
+      "value": 3.0,
+      "provenance": "inferred",
+      "reason": "no valid deciding sensor for 3 s stops the workload",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "escalation_stops": {
+      "value": 3,
+      "provenance": "inferred",
+      "reason": "three stops within the window pause for a person",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "escalation_window_s": {
+      "value": 1800.0,
+      "provenance": "inferred",
+      "reason": "30 min",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "alias_tolerance_c": {
+      "value": 2.0,
+      "provenance": "inferred",
+      "reason": "copies of one point may differ by 2 C",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "idle_verifier": "hardware",
+    "idle_power_source": {
+      "value": "cpu",
+      "provenance": "inferred",
+      "reason": "no NVIDIA GPU on most x86 machines: CPU utilisation, plus RAPL package power when readable",
+      "date": "2026-12-02",
+      "source": "design v1.3"
+    },
+    "idle_util_max_pct": {
+      "value": 10.0,
+      "provenance": "inferred",
+      "reason": "a desktop session keeps some background CPU use",
+      "date": "2026-12-02",
+      "source": "ThinkPad 20TD"
+    },
+    "idle_hold_s": {
+      "value": 10.0,
+      "provenance": "inferred",
+      "reason": "idle held for 10 s",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "idle_timeout_s": {
+      "value": 120.0,
+      "provenance": "inferred",
+      "reason": "idle not verified after 2 min pauses for a person",
+      "date": "2026-12-02",
+      "source": "design v1.2"
+    },
+    "component_stop_devices": {
+      "value": [
+        "nvme"
+      ],
+      "provenance": "published",
+      "reason": "the SSD stops the batch at its own warning limit (WCTEMP)",
+      "date": "2026-12-02",
+      "source": "NVMe max (ThinkPad 20TD: 75.85 C)"
+    },
+    "restart_ceiling": {
+      "value": 200,
+      "provenance": "operational",
+      "reason": "at most 200 automatic restarts per session, as on GB10",
+      "date": "2026-12-02",
+      "source": "design v1.0"
+    }
+  }
+}

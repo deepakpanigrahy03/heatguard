@@ -65,6 +65,8 @@ def _value(r):
     # type: (Reading) -> str
     """Temperature text; an invalid value is shown, but marked by its role."""
     v = r.temp_c if r.temp_c is not None else (r.raw or {}).get("value_c")
+    if (r.raw or {}).get("unit") == "level":  # macOS thermal pressure: a level, not degrees
+        return "-" if v is None else "%d %s" % (v, (r.raw or {}).get("name") or "")
     return "-" if v is None else "%.1f" % v
 
 

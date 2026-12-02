@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 (2026-12-02)
+
+New platforms
+- `heatguard-x86`: Linux on Intel x86 (coretemp). The CPU package and cores decide; the stop level is derived from the CPU's own published critical limit minus 10 C (90 C at TjMax 100 C; 90 C when unreadable), start and resume 30 C below the limit; the SSD stops at its own warning limit. Built from a Lenovo ThinkPad 20TD read.
+- `heatguard-mac`: macOS on Apple Silicon. The deciding reading is the macOS thermal pressure level (NSProcessInfo, no root, no extra package): stop at 2 (serious), start and resume at 0 (nominal). Built from a Mac mini M4 read.
+
+New in the core
+- Platform matching by hardware (`identity.requires`: os, arch, hwmon devices) as well as by model name.
+- Values derived from a published limit (`from_limit` in a profile), with the limit named in the provenance.
+- `idle_power_source: "cpu"`: CPU utilisation (Linux /proc/stat, macOS ps) and package power (RAPL) when readable; the idle check then accepts utilisation alone and says so.
+- Expected hwmon devices (`expected_hwmon`), zone labels by type (`zone_type_labels`), and component channels outside the valid range marked invalid (a laptop's unused channels read 0 C).
+- `nvidia_gpu: "auto"`: no GPU row on a machine without an NVIDIA card.
+
 ## 0.2.6 (2026-12-02)
 
 New

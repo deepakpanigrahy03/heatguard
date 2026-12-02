@@ -127,7 +127,7 @@ class PowerReader(object):
         """source from settings (idle_power_source)."""
         self.source, self.gpu, self.hwmon_root = source, gpu_reader, hwmon_root
         if source != "gpu" and not (source.startswith("hwmon:") and source.count(":") == 2):
-            raise ValueError("idle_power_source must be 'gpu' or 'hwmon:<device>:<label>', got %r" % source)
+            raise ValueError("idle_power_source must be 'gpu', 'cpu' or 'hwmon:<device>:<label>', got %r" % source)
 
     def read(self):
         # type: () -> GpuSample

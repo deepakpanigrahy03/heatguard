@@ -3,7 +3,7 @@
 For people who run long jobs and want them stopped before the machine overheats. New to heatguard? Read [THE_WHOLE_IDEA.md](THE_WHOLE_IDEA.md) first.
 
 ## 1. Install
-heatguard needs Linux and Python 3.9 or newer. pip installs its one library, rich (the colour screen of `show`), with it.
+heatguard needs Linux or macOS and Python 3.9 or newer. pip installs its one library, rich (the colour screen of `show`), with it.
 
 ```bash
 git clone https://github.com/deepakpanigrahy03/heatguard
@@ -11,6 +11,8 @@ cd heatguard
 python3 -m venv .venv
 source .venv/bin/activate          # in every new terminal before using heatguard
 pip install -e '.[test]' -e packages/heatguard-gb10    # core + the GB10 platform
+# or, for an Intel x86 Linux machine: -e packages/heatguard-x86
+# or, for a Mac with Apple Silicon:   -e packages/heatguard-mac
 pip install nvidia-ml-py                                # optional: GPU readings without nvidia-smi
 ```
 
@@ -94,6 +96,13 @@ The first event of every run, `sensors_guarded`, lists for that machine: the sen
 
 ### Testing on your GB10 with a model server
 `validation/gpu_kit.sh` runs four checks against any OpenAI-compatible server (vLLM, SGLang): probe, loaded-idle floor, whether the server stops when its client is killed, and full stop-verify-cool-restart cycles at a safe test stop level (floor + 8 C). It prints the time by which it will end, a progress line every 30 s (state, hottest sensor, stops so far, time left), ends after a few stops, a pause or a time limit, and prints a per-stop table (temperature at the stop, overshoot, rise rate, peak afterwards, cooling time). Settings by environment: `URL`, `METRICS`, `POWER_SOURCE`, `MARGIN_C`, `LOAD_S`, `STREAMS`, `MAX_TOKENS`, `CYCLE_S`, `STOPS_WANTED`.
+
+## 2a. On an Intel x86 machine or a Mac
+`heatguard show` recognises the machine by its hardware: Linux on x86_64 with Intel's `coretemp` driver selects `x86-intel`; macOS selects `mac`.
+
+**Intel x86.** The CPU package and each core decide; the stop level is the CPU's own published critical limit minus 10 C (shown with its source in `heatguard probe`), so it fits each CPU. The SSD stops the batch at its own warning limit. Channels that read 0 C or below absolute zero are ignored. With no NVIDIA card, "the workload stopped" is checked from CPU utilisation, plus CPU package power from Intel's energy counter (RAPL) when it is readable; on most kernels that counter is readable by root only, and then utilisation alone decides (the note says so).
+
+**Mac.** Apple publishes no chip temperatures, only a thermal pressure level for the whole machine: 0 nominal, 1 fair, 2 serious, 3 critical. heatguard reads it once a second without root, stops at 2 (serious), and starts or resumes after 0 (nominal) has held. `show` lists the level instead of degrees.
 
 ## 2b. Write your own settings file
 heatguard has **no built-in temperatures**. You must give them; without them it refuses to start. This is on purpose: a safety tool should never run on numbers nobody chose.

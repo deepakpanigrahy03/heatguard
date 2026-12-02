@@ -137,7 +137,7 @@ def test_provisional_needs_opt_in(tmp_path):
 def test_missing_expected_zone_refuses(tmp_path):
     thermal, hw = make_sysfs(str(tmp_path), skip_zones=(5,))
     s = _gb10_settings(tmp_path, thermal, hw, allow_provisional=True)
-    assert "[5]" in protection_refusal(s, ProfileSensorSource(s["_profile"], thermal, hw))
+    assert "thermal zone 5" in protection_refusal(s, ProfileSensorSource(s["_profile"], thermal, hw))
 
 
 def test_unknown_machine_is_observe_only(tmp_path, monkeypatch):

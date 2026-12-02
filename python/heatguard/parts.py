@@ -19,12 +19,22 @@ def build_sensors(s):
     gpu = GpuReader(s["gpu_query_timeout_s"])
     if s["sensor_source"]:
         return load_source(s["sensor_source"], s["sensor_source_options"], s["sensor_source_path"]), gpu
-    return ProfileSensorSource(s["_profile"], s["thermal_root"], s["hwmon_root"], gpu), gpu
+    profile = s["_profile"]
+    if profile.get("sensor_backend") == "macos_pressure":
+        from heatguard.macos import MacPressureSource
+        return MacPressureSource(profile), gpu
+    gpu_for_sensors = gpu if profile.get("nvidia_gpu", True) else None  # no NVIDIA GPU: no GPU row
+    return ProfileSensorSource(profile, s["thermal_root"], s["hwmon_root"], gpu_for_sensors), gpu
 
 
 def build_power(s, gpu):
     # type: (Dict[str, Any], GpuReader) -> PowerReader
-    """The power figure for the floor and the idle check (the same source for both)."""
+    """The power figure for the floor and the idle check (the same source for both).
+
+    "cpu": CPU utilisation and package power (machines without an NVIDIA GPU)."""
+    if s["idle_power_source"] == "cpu":
+        from heatguard.cpu import CpuReader
+        return CpuReader()
     return PowerReader(s["idle_power_source"], gpu, s["hwmon_root"])
 
 
@@ -39,7 +49,8 @@ def build_verifier(s, power):
     if s["idle_power_w"] is None and s["start_mode"] == "fixed":
         logger.warning("no idle_power_w and no floor measurement: stops will pause (idle cannot be verified)")
     return HardwareIdleVerifier(power, s["idle_power_w"], s["idle_power_band_w"], s["idle_util_max_pct"],
-                                s["idle_hold_s"], s["idle_timeout_s"], engine)
+                                s["idle_hold_s"], s["idle_timeout_s"], engine,
+                                power_required=s["idle_power_source"] != "cpu")
 
 
 def protection_refusal(s, sensors):
@@ -58,5 +69,6 @@ def protection_refusal(s, sensors):
                 "set allow_provisional to true to protect with it" % profile["platform"])
     missing = sensors.missing_expected() if hasattr(sensors, "missing_expected") else []
     if missing and profile["chip_sensors"].get("missing_policy", "refuse") == "refuse":
-        return "expected sensors missing on this machine: thermal zones %s" % missing
+        return "expected sensors missing on this machine: %s" % ", ".join(
+            "thermal zone %s" % m if isinstance(m, int) else str(m) for m in missing)
     return None

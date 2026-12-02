@@ -86,7 +86,8 @@ heatguard is not on PyPI yet. From a clone:
 git clone https://github.com/deepakpanigrahy03/heatguard
 cd heatguard
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e '.[test]' -e packages/heatguard-gb10   # core + the GB10 platform
+pip install -e '.[test]' -e packages/heatguard-gb10   # core + your platform: gb10, x86 or mac
+# Intel x86 Linux: -e packages/heatguard-x86     macOS (Apple Silicon): -e packages/heatguard-mac
 python -m pytest                      # no hardware needed, about 15 seconds
 bash validation/acceptance.sh         # the crash tests on this machine, about 3 minutes, no GPU
 heatguard show                                        # every sensor, with what it means
@@ -148,13 +149,16 @@ Examples: [examples/acceptance.json](examples/acceptance.json) (a temperature in
 | `keeper_events.jsonl` | `state_dir` | what the keeper did |
 | `heartbeat.json` | `run_dir` (memory) | a counter and the time, rewritten every second |
 
-## 🧪 Status of this release (0.2.2)
+## 🧪 Platforms and status (0.3.0)
 
-Tested on a DGX Spark (Dec 2, 2026): GB10 recognised; loaded-idle floor measured; vLLM stops generating 1.16 s after its client is killed; 10 real thermal stops with the deciding sensor named, 10 hardware-verified idles and 9 automatic restarts. One open point for the real stop level: on a fast climb the stop fires 0.6 to 2.8 C above the stop level (two readings, one per second), so the GB10 stop level and the rate-of-rise rule will be set from heavy-load measurements.
+| platform | package | what decides a stop | stop level | proof that the workload stopped | tested on |
+|---|---|---|---|---|---|
+| NVIDIA GB10 | `heatguard-gb10` | 7 ACPI zones (+ kernel and spark_hwmon copies), SSD at its own limit | 92 C | GPU power and utilisation back to the loaded-idle level | DGX Spark: 15 real stops, light and heavy load; GN100: sensors, `show`, `record` |
+| Intel x86, Linux | `heatguard-x86` | CPU package and cores (coretemp, x86_pkg_temp), SSD at its own limit | the CPU's published limit minus 10 C (90 C at TjMax 100 C) | CPU utilisation, plus package power (RAPL) when readable | ThinkPad 20TD: sensor read; full stop, idle, cool, restart cycle on its sensor files |
+| macOS, Apple Silicon | `heatguard-mac` | macOS thermal pressure level (Apple publishes no chip temperatures) | level 2, "serious" | CPU utilisation | Mac mini M4: pressure read with powermetrics; reader logic tested |
+| anything else on Linux | core only | none: records, never protects | | | |
 
-New in 0.2.0: its own GB10 sensor readers and platform profile (`heatguard-gb10`), hardware-verified stopping (so restarts after cooling need no person), the start level from the measured loaded-idle floor, the deciding sensor in every record, and a 1 s CSV. Crash safety from 0.1.0 is unchanged.
-
-The GB10 profile is **provisional**: its values come from one GN100 and have not passed the validation gate, so protection needs `allow_provisional: true`. Still to come: durable recording joined with energy data, calibration and the validation gate per platform, then PyPI.
+All profiles are **provisional**: protection needs `allow_provisional: true` until a platform passes its validation gate. One open point for GB10: on a fast climb the stop fires 1.5 to 2.1 C above the stop level (two readings, one per second). AMD x86 (k10temp) is not covered yet.
 
 ## 📚 Documentation
 
@@ -170,7 +174,7 @@ The GB10 profile is **provisional**: its values come from one GN100 and have not
 
 ## 📦 Requirements
 
-Linux, Python 3.9 or newer, no other packages. A systemd user session is used when present. macOS runs the core but has no sensor backend yet.
+Linux or macOS, Python 3.9 or newer; pip installs the one library, rich (the colour screen of `show`). A systemd user session is used when present (Linux).
 
 ## 📖 Cite
 

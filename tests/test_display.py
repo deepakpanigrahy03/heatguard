@@ -82,3 +82,24 @@ def test_watchdog_never_imports_the_colour_library():
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         assert not any(m and (m.startswith("rich") or m == "heatguard.display") for m in mods), name
+
+
+def test_compact_folds_copies_and_puts_power_first(tmp_path):
+    from rich.console import Console
+    thermal, hw = make_sysfs(str(tmp_path))
+    add_spbm_extras(hw)
+    profile = load_profile(GB10_PROFILE)
+    src = ProfileSensorSource(profile, thermal, hw)
+    settings = {"_profile": profile, "stop_c": 92.0, "component_stop_devices": ["nvme"]}
+    args = (src.read(), settings, None, {}, "now", src.extras_last, None)
+    out = io.StringIO()
+    console = Console(file=out, width=150, height=40, color_system=None)
+    full, compact = display.screen(*args), display.screen(*args, compact=True)
+    console.print(compact)
+    text = out.getvalue()
+    assert "acpitz.temp1" not in text and "2 agree (0.1 C)" in text
+    assert text.index("POWER AND STATUS") < text.index("CHIP SENSORS")
+    assert "nvme.composite" in text  # components still listed
+    assert len(console.render_lines(compact, console.options, pad=False)) < \
+        len(console.render_lines(full, console.options, pad=False))
+    assert display._short("DC input (the power brick)", 16) == "DC input (the…"

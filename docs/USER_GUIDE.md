@@ -61,7 +61,7 @@ On a terminal the screen is in colour, and every colour means something:
 | red `■ stops batch` | a component whose own limit stops the batch (the SSD on GB10) |
 | grey `·` | recorded only; magenta `○`: ignored, with the reason |
 
-The header shows a bar of how close the hottest point is to the stop level. The colour library ([rich](https://github.com/Textualize/rich)) is installed with heatguard; only `show` uses it.
+The header shows a bar of how close the hottest point is to the stop level. With `--watch`, when the window is too short for everything, the screen becomes compact: power and status move up under the header, each physical point takes one row with a `copies` column (e.g. `2 agree (0.1 C)`, yellow when the copies are 2 C or more apart), and the power rails are listed three to a row. Make the window taller, or run `show` without `--watch`, for the full table. The colour library ([rich](https://github.com/Textualize/rich)) is installed with heatguard; only `show` uses it.
 
 The header gives the platform, the hottest sensor, the headroom to the stop level, and GPU power, utilisation and clock. Then one row per sensor: heatguard's name, the file it reads (its machine name, e.g. `thermal/thermal_zone0/temp`), what it measures in plain words, the temperature, its own limit if it has one, and its role (decides, stops the batch at its limit, recorded, or ignored and why). Each physical point comes first with its copies underneath. It only reads, so it is safe to run during a batch.
 

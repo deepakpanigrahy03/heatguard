@@ -107,31 +107,79 @@ def _header(m, gpu, now_text, clock_limit):
                  border_style=ACCENT, padding=(0, 1))
 
 
-def _sensor_table(title, rows, m):
-    # type: (str, List[Reading], Dict[str, Any]) -> Any
-    """One group of sensors: decisive points in colour, their copies indented in grey."""
+def _copies_text(group, rows):
+    # type: (Optional[str], List[Reading]) -> Any
+    """Compact view: how many copies a point has and whether they agree with it."""
+    from rich.text import Text
+    values = [r.temp_c for r in rows if r.group == group and r.quality == FRESH and r.temp_c is not None]
+    if len(values) < 2:
+        return Text("-", style="grey50")
+    spread = max(values) - min(values)
+    return Text("%d agree (%.1f C)" % (len(values) - 1, spread), style="grey50" if spread < 2 else "bold " + NEAR)
+
+
+def _sensor_table(title, rows, m, compact=False):
+    # type: (str, List[Reading], Dict[str, Any], bool) -> Any
+    """One group of sensors: decisive points in colour, their copies indented in grey.
+
+    compact: the copies are not listed; a column says how many there are and how far apart they read.
+    """
     from rich import box
     from rich.table import Table
     from rich.text import Text
     table = Table(title=Text(title, style="bold"), title_justify="left", box=box.SIMPLE_HEAD,
                   header_style="grey62", border_style="grey30", pad_edge=False, expand=False)
-    for col, kw in (("sensor", {}), ("machine name (file read)", {"style": "grey50", "overflow": "fold"}),
-                    ("meaning", {}), ("temp C", {"justify": "right"}), ("limit C", {"justify": "right"}),
-                    ("role", {})):
+    chips = any(r.kind == CHIP for r in rows)
+    columns = [("sensor", {}), ("machine name (file read)", {"style": "grey50", "overflow": "fold"}),
+               ("meaning", {}), ("temp C", {"justify": "right"}), ("limit C", {"justify": "right"}), ("role", {})]
+    if compact and chips:
+        columns.insert(4, ("copies", {}))
+    for col, kw in columns:
         table.add_column(col, **kw)
     for r in rows:
         copy = r.kind == CHIP and r.group is not None and r.sensor != r.group
+        if compact and copy:
+            continue
         limit = r.limit_c if r.kind == COMPONENT else (m["stop"] if r.kind == CHIP else None)
         temp = Text(_value(r), style="grey50" if copy or r.quality != FRESH else heat_style(r.temp_c, limit))
         name = Text(("  └ " if copy else "") + r.sensor, style="grey50" if copy else "bold")
         what = Text(meaning(r, m["labels"], m["profile"]).strip(), style="grey50 italic" if copy else "default")
-        table.add_row(name, file_read(r)[-34:], what, temp, limit_text(r), _role_text(r, m["stop_devices"], copy))
+        cells = [name, file_read(r)[-34:], what, temp, limit_text(r), _role_text(r, m["stop_devices"], copy)]
+        if compact and chips:
+            cells.insert(4, _copies_text(r.group, rows) if r.group else Text("-", style="grey50"))
+        table.add_row(*cells)
     return table
 
 
-def _power_panel(extras, profile):
-    # type: (Dict[str, Any], Dict[str, Any]) -> Any
-    """spark_hwmon: PROCHOT and power-limit status, then the power rails as bars."""
+def _short(text, width):
+    # type: (str, int) -> str
+    """Text cut at a word boundary to fit width, with an ellipsis when cut."""
+    if len(text) <= width:
+        return text
+    cut = text[:width - 1].rsplit(" ", 1)[0].rstrip(" (,;")
+    return cut + "…"
+
+
+def _rails_compact(power, meanings):
+    # type: (Dict[str, Optional[float]], Dict[str, str]) -> Any
+    """All rails in a few lines: three to a row, largest first."""
+    from rich.table import Table
+    from rich.text import Text
+    grid = Table.grid(padding=(0, 3))
+    for _ in range(3):
+        grid.add_column()
+    labels = sorted(power, key=lambda x: -(power[x] or 0))
+    cells = [Text.assemble(("%-10s" % label, "bold"), ("%7s W  " % ("-" if power[label] is None else
+                                                                   "%.1f" % power[label]), "default"),
+                           (_short(meanings.get(label, ""), 26), "grey50")) for label in labels]
+    for i in range(0, len(cells), 3):
+        grid.add_row(*(cells[i:i + 3] + [Text("")] * (3 - len(cells[i:i + 3]))))
+    return grid
+
+
+def _power_panel(extras, profile, compact=False):
+    # type: (Dict[str, Any], Dict[str, Any], bool) -> Any
+    """spark_hwmon: PROCHOT and power-limit status, then the power rails (bars; compact: three per row)."""
     from rich import box
     from rich.panel import Panel
     from rich.table import Table
@@ -149,6 +197,11 @@ def _power_panel(extras, profile):
     for name in ("pl_level", "tj_max_c"):
         if status.get(name) is not None:
             badges += Text("%s %s   " % (name, status[name]), style="grey70")
+    if compact:
+        border = HOT if prochot else "grey35"
+        return Panel(Group(badges, _rails_compact(power, spec.get("power_meanings") or {})),
+                     title=Text("POWER AND STATUS", style="bold"), title_align="left", border_style=border,
+                     padding=(0, 1))
     rails = Table(box=box.SIMPLE_HEAD, header_style="grey62", pad_edge=False)
     for col, kw in (("rail", {"style": "bold"}), ("W", {"justify": "right"}), ("", {}),
                     ("meaning", {"style": "grey62"})):
@@ -165,9 +218,13 @@ def _power_panel(extras, profile):
                  border_style=border, padding=(0, 1))
 
 
-def screen(readings, settings, gpu, facts, now_text, extras=None, peaks=None):
-    # type: (List[Reading], Dict[str, Any], Any, Dict[str, Any], str, Optional[Dict[str, Any]], Optional[Dict[str, float]]) -> Any  # noqa: E501
-    """The whole colour screen as one rich renderable (the same content as show.render)."""
+def screen(readings, settings, gpu, facts, now_text, extras=None, peaks=None, compact=False):
+    # type: (List[Reading], Dict[str, Any], Any, Dict[str, Any], str, Optional[Dict[str, Any]], Optional[Dict[str, float]], bool) -> Any  # noqa: E501
+    """The whole colour screen as one rich renderable (the same content as show.render).
+
+    compact (for --watch in a window too short for everything): power and status right under the
+    header, copies folded into a column, rails three to a row.
+    """
     from rich.console import Group
     from rich.text import Text
     m = prepare(readings, settings, facts)
@@ -177,7 +234,15 @@ def screen(readings, settings, gpu, facts, now_text, extras=None, peaks=None):
         for g in sorted(peaks):
             line += Text("%s " % g, style="grey70") + Text("%.1f   " % peaks[g], style=heat_style(peaks[g], m["stop"]))
         parts.append(line)
-    parts += [_sensor_table(title, rows, m) for title, rows in m["groups"]]
-    if extras:
+    if extras and compact:
+        parts.append(_power_panel(extras, m["profile"], compact=True))
+    parts += [_sensor_table(title, rows, m, compact) for title, rows in m["groups"]]
+    if extras and not compact:
         parts.append(_power_panel(extras, m["profile"]))
     return Group(*parts)
+
+
+def fits(console, renderable):
+    # type: (Any, Any) -> bool
+    """True when the renderable is no taller than the console window."""
+    return len(console.render_lines(renderable, console.options, pad=False)) <= console.size.height

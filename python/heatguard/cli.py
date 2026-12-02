@@ -175,14 +175,18 @@ def _show_colour(settings, watch):
 
     def frame():
         # type: () -> Any
-        """Read everything once and build the screen."""
+        """Read everything once and build the screen; compact when the full one does not fit the window."""
         readings, sample = source.read(), power.read()
         state["facts"] = state["facts"] or machine_facts(sample.name)
         for r in readings:
             if r.kind == "chip" and r.quality == "fresh" and r.temp_c is not None and r.group:
                 state["peaks"][r.group] = max(state["peaks"].get(r.group, r.temp_c), r.temp_c)
-        return display.screen(readings, settings, sample, state["facts"], time.strftime("%Y-%m-%d %H:%M:%S"),
-                              getattr(source, "extras_last", None), state["peaks"] if watch else None)
+        args = (readings, settings, sample, state["facts"], time.strftime("%Y-%m-%d %H:%M:%S"),
+                getattr(source, "extras_last", None), state["peaks"] if watch else None)
+        full = display.screen(*args)
+        if not watch or display.fits(console, full):  # a single show scrolls, so it never needs compact
+            return full
+        return display.screen(*args, compact=True)
     if not watch:
         console.print(frame())
         return EXIT_OK

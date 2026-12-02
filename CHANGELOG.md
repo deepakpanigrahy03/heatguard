@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5 (2026-12-02)
+
+Fixed
+- `show --watch` in a window shorter than the full screen cut off its bottom (on the GN100: the SSD rows and the whole power and status panel). It now switches to a compact view when the full one does not fit: power and status right under the header, each physical point on one row with a `copies` column (how many copies, and how far apart they read; yellow when 2 C or more), the 14 rails three to a row. A single `show` (no `--watch`) scrolls, so it stays full.
+
 ## 0.2.4 (2026-12-02)
 
 New

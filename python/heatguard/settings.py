@@ -11,27 +11,32 @@ import json
 import logging
 import os
 import tempfile
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 ENV_PREFIX = "HEATGUARD_"
 
-# Keys that must be set by the operator; a missing one means protection refuses.
+# Keys that must be set (by a platform profile or the operator); missing means refuse.
 REQUIRED_KEYS = (
-    "sensor_source", "sensor_loss_s", "start_max_c", "start_hold_s", "stop_c",
-    "stop_hits", "resume_max_c", "resume_hold_s", "escalation_stops",
-    "escalation_window_s", "restart_ceiling",
+    "sensor_loss_s", "start_hold_s", "stop_c", "stop_hits", "resume_max_c", "resume_hold_s",
+    "escalation_stops", "escalation_window_s", "restart_ceiling",
 )
+REQUIRED_BY_MODE = {"fixed": ("start_max_c",), "floor": ("start_cap_c", "floor_max_c")}
 POSITIVE_KEYS = (
     "tick_s", "log_every_s", "sensor_loss_s", "start_hold_s", "resume_hold_s",
     "escalation_window_s", "stop_grace_s", "idle_placeholder_wait_s",
     "scope_ready_timeout_s", "keeper_stale_s", "keeper_poll_s", "heartbeat_stale_s",
+    "floor_settle_s", "floor_window_s", "floor_max_slope_c_per_min", "floor_timeout_s", "rate_window_s",
+    "idle_hold_s", "idle_timeout_s", "gpu_query_timeout_s", "engine_check_timeout_s", "alias_tolerance_c",
 )
-INTEGER_KEYS = ("stop_hits", "escalation_stops", "restart_ceiling")
+NON_NEGATIVE_KEYS = ("floor_margin_c", "component_margin_c", "idle_power_band_w", "idle_util_max_pct")
+INTEGER_KEYS = ("stop_hits", "escalation_stops", "restart_ceiling", "floor_min_points", "rate_min_points")
 CHOICES = {
     "use_systemd_scope": ("auto", "always", "never"),
-    "recovery_on_survivor": ("stop",),  # adopt is not offered: see the step notes
+    "recovery_on_survivor": ("stop",),  # adopt is not offered: see the release notes
+    "start_mode": ("fixed", "floor"),
+    "idle_verifier": ("hardware", "placeholder"),
 }
 
 
@@ -79,10 +84,60 @@ def _merge(target, source, origin):
         target[key] = value
 
 
+def _user_layer(path, env, overrides, known):
+    # type: (Optional[str], Mapping[str, str], Optional[List[str]], Dict[str, Any]) -> Dict[str, Any]
+    """Operator values from file, environment and command line (later wins)."""
+    user = {}  # type: Dict[str, Any]
+    probe = dict(known)  # unknown-key checks against the full key set
+    if path:
+        _merge(probe, _load_file(path), path)
+        user.update({k: v for k, v in _load_file(path).items()})
+    from_env = {k[len(ENV_PREFIX):].lower(): _parse_value(v)
+                for k, v in env.items() if k.startswith(ENV_PREFIX)}
+    _merge(probe, from_env, "environment")
+    user.update(from_env)
+    for item in overrides or []:
+        if "=" not in item:
+            raise SettingsError("override %r is not key=value" % item)
+        key, value = item.split("=", 1)
+        _merge(probe, {key.strip(): _parse_value(value)}, "command line")
+        user[key.strip()] = _parse_value(value)
+    return user
+
+
+def _profile_layer(user, defaults):
+    # type: (Dict[str, Any], Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, str], Optional[Dict[str, Any]]]
+    """Values from the platform profile, when a platform is named or detected."""
+    platform = user.get("platform", defaults["platform"])
+    path = user.get("profile_path", defaults["profile_path"])
+    if not platform and not path:
+        return {}, {}, None
+    from heatguard import profiles  # imported here: only needed when a platform is used
+    try:
+        if platform == "auto" and not path:
+            path, _facts = profiles.resolve_auto(user.get("gpu_query_timeout_s", defaults["gpu_query_timeout_s"]))
+            if path is None:
+                # Unknown machine: the generic observe-only profile, so probe and recording
+                # still work and protection refuses (fail closed).
+                path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generic.json")
+        profile = profiles.load_profile(profiles.find_profile(None if platform == "auto" else platform, path))
+    except (OSError, ValueError) as e:
+        raise SettingsError("platform profile: %s" % e)
+    values, provenance = profiles.profile_values(profile)
+    for key in values:
+        if key not in defaults:
+            raise SettingsError("profile %s sets unknown setting %r" % (profile["_path"], key))
+    return values, provenance, profile
+
+
 def load_settings(path=None, env=None, overrides=None):
     # type: (Optional[str], Optional[Mapping[str, str]], Optional[List[str]]) -> Dict[str, Any]
     """
     Build and validate the settings.
+
+    Layers, later wins: packaged defaults, the platform profile (when a platform
+    is named or detected), the settings file, the environment, the command line.
+    The provenance of every value is kept in settings["_provenance"].
 
     Args:
         path: optional settings file.
@@ -90,20 +145,17 @@ def load_settings(path=None, env=None, overrides=None):
         overrides: list of "key=value" strings from the command line.
 
     Returns:
-        The validated settings dictionary, with paths resolved.
+        The validated settings, with paths resolved and "_profile" set when a profile applies.
     """
-    settings = _defaults()
-    if path:
-        _merge(settings, _load_file(path), path)
+    defaults = _defaults()
     env = os.environ if env is None else env
-    from_env = {k[len(ENV_PREFIX):].lower(): _parse_value(v)
-                for k, v in env.items() if k.startswith(ENV_PREFIX)}
-    _merge(settings, from_env, "environment")
-    for item in overrides or []:
-        if "=" not in item:
-            raise SettingsError("override %r is not key=value" % item)
-        key, value = item.split("=", 1)
-        _merge(settings, {key.strip(): _parse_value(value)}, "command line")
+    user = _user_layer(path, env, overrides, defaults)
+    values, provenance, profile = _profile_layer(user, defaults)
+    settings = dict(defaults)
+    settings.update(values)
+    settings.update(user)
+    settings["_provenance"] = {k: ("operator" if k in user else provenance.get(k, "default")) for k in defaults}
+    settings["_profile"] = profile
     validate(settings)
     _resolve_paths(settings, env)
     return settings
@@ -112,25 +164,50 @@ def load_settings(path=None, env=None, overrides=None):
 def validate(s):
     # type: (Dict[str, Any]) -> None
     """Check presence, types, ranges and the ordering of the thermal levels."""
-    missing = [k for k in REQUIRED_KEYS if s.get(k) is None]
-    if missing:
-        raise SettingsError("required settings not set: %s" % ", ".join(missing))
-    for key in POSITIVE_KEYS:
-        if not isinstance(s[key], (int, float)) or s[key] <= 0:
-            raise SettingsError("%s must be a positive number, got %r" % (key, s[key]))
-    for key in INTEGER_KEYS:
-        if not isinstance(s[key], int) or isinstance(s[key], bool) or s[key] < 1:
-            raise SettingsError("%s must be a whole number >= 1, got %r" % (key, s[key]))
     for key, allowed in CHOICES.items():
         if s[key] not in allowed:
             raise SettingsError("%s must be one of %s, got %r" % (key, allowed, s[key]))
-    # Start must sit below resume, and resume below stop; otherwise the watchdog
+    if not s.get("sensor_source") and not s.get("_profile"):
+        raise SettingsError("required settings not set: sensor_source (or a known platform)")
+    profile = s.get("_profile")
+    if profile and profile["validation_status"] == "observe-only" and not s.get("sensor_source"):
+        _check_numbers(s)
+        return  # records only: thermal values are not needed and protection refuses
+    needed = REQUIRED_KEYS + REQUIRED_BY_MODE[s["start_mode"]]
+    missing = [k for k in needed if s.get(k) is None]
+    if missing:
+        raise SettingsError("required settings not set: %s" % ", ".join(missing))
+    _check_numbers(s)
+    # Start must sit at or below resume, and resume below stop; otherwise the watchdog
     # could restart work at a temperature that already counts as too hot.
-    if not s["start_max_c"] <= s["resume_max_c"] < s["stop_c"]:
+    if s["start_mode"] == "fixed" and not s["start_max_c"] <= s["resume_max_c"] < s["stop_c"]:
         raise SettingsError("need start_max_c <= resume_max_c < stop_c")
+    if s["start_mode"] == "floor" and not (s["resume_max_c"] < s["stop_c"] and s["start_cap_c"] < s["stop_c"]
+                                           and s["floor_max_c"] <= s["start_cap_c"]):
+        raise SettingsError("need resume_max_c < stop_c, start_cap_c < stop_c and floor_max_c <= start_cap_c")
     # The keeper must not mistake one slow watchdog tick for a dead watchdog.
     if s["keeper_stale_s"] <= s["tick_s"]:
         raise SettingsError("keeper_stale_s must be longer than tick_s")
+
+
+def _check_numbers(s):
+    # type: (Dict[str, Any]) -> None
+    """Types and signs of the numeric settings."""
+    for key in POSITIVE_KEYS:
+        if s[key] is None:
+            continue  # presence is checked separately
+        if not isinstance(s[key], (int, float)) or isinstance(s[key], bool) or s[key] <= 0:
+            raise SettingsError("%s must be a positive number, got %r" % (key, s[key]))
+    for key in NON_NEGATIVE_KEYS:
+        if not isinstance(s[key], (int, float)) or isinstance(s[key], bool) or s[key] < 0:
+            raise SettingsError("%s must be a number >= 0, got %r" % (key, s[key]))
+    for key in INTEGER_KEYS:
+        if s[key] is None:
+            continue
+        if not isinstance(s[key], int) or isinstance(s[key], bool) or s[key] < 1:
+            raise SettingsError("%s must be a whole number >= 1, got %r" % (key, s[key]))
+    if s["rate_rule_enabled"] and s["rate_stop_delay_s"] is None:
+        raise SettingsError("rate_rule_enabled needs rate_stop_delay_s (from calibration)")
 
 
 def _resolve_paths(s, env):

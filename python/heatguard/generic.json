@@ -1,0 +1,22 @@
+{
+  "platform": "generic",
+  "description": "Any Linux machine without a platform profile: records every temperature, never protects",
+  "validation_status": "observe-only",
+  "identity": {},
+  "chip_sensors": {
+    "thermal_zone_types": [
+      "*"
+    ],
+    "expected_zones": [],
+    "missing_policy": "tolerate",
+    "hwmon": [],
+    "valid_range_c": [
+      1.0,
+      150.0
+    ]
+  },
+  "components": {
+    "ignore": []
+  },
+  "values": {}
+}

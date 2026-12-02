@@ -1,0 +1,235 @@
+{
+  "platform": "gb10",
+  "description": "NVIDIA GB10 systems (Acer Veriton GN100, NVIDIA DGX Spark and other GB10 machines)",
+  "validation_status": "provisional",
+  "identity": {
+    "gpu_names": [
+      "NVIDIA GB10"
+    ],
+    "dmi_product_names": [
+      "Acer Veriton GN100"
+    ],
+    "device_tree_models": []
+  },
+  "chip_sensors": {
+    "thermal_zone_types": [
+      "acpitz"
+    ],
+    "expected_zones": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "missing_policy": "refuse",
+    "zone_labels": {
+      "0": "package max",
+      "1": "CPU efficiency cluster 0",
+      "2": "CPU performance cluster 0",
+      "3": "CPU efficiency cluster 1",
+      "4": "CPU performance cluster 1",
+      "5": "GPU",
+      "6": "SoC"
+    },
+    "hwmon": [
+      {
+        "name": "spbm",
+        "unit": "decikelvin",
+        "optional": true,
+        "aliases": {
+          "tj_max": 0,
+          "cpu_e_clu0": 1,
+          "cpu_p_clu0": 2,
+          "cpu_e_clu1": 3,
+          "cpu_p_clu1": 4,
+          "gpu": 5,
+          "soc": 6
+        },
+        "note": "firmware channels (GN100); same points as the ACPI zones; dla is in another unit and reads invalid"
+      },
+      {
+        "name": "acpitz",
+        "unit": "millicelsius",
+        "optional": true,
+        "aliases": {
+          "temp1": 0,
+          "temp2": 1,
+          "temp3": 2,
+          "temp4": 3,
+          "temp5": 4,
+          "temp6": 5,
+          "temp7": 6
+        },
+        "note": "the kernel's hwmon copy of the ACPI zones"
+      }
+    ],
+    "valid_range_c": [
+      1.0,
+      150.0
+    ]
+  },
+  "components": {
+    "ignore": [
+      "acpi_fan"
+    ]
+  },
+  "values": {
+    "stop_c": {
+      "value": 92.0,
+      "provenance": "inferred",
+      "reason": "working peak 90 to 91 C over 5.5 h after intake cleaning; power cuts near 95 C in three incidents (Nov 18, Nov 29, Nov 29-30); provisional",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "stop_hits": {
+      "value": 2,
+      "provenance": "inferred",
+      "reason": "one 1 s spike 91.0 to 95.3 C with no cut on Nov 30; two readings filter single-sample noise",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "start_mode": {
+      "value": "floor",
+      "provenance": "inferred",
+      "reason": "design A6: SGLang loaded kept the package near 72 C at idle, so a fixed 53 C start never came",
+      "date": "2026-12-01",
+      "source": "experiment window, Dec 1"
+    },
+    "floor_settle_s": {
+      "value": 300.0,
+      "provenance": "inferred",
+      "reason": "a floor taken while the model is still loading comes out too high",
+      "date": "2026-12-01",
+      "source": "experiment window, Dec 1"
+    },
+    "floor_window_s": {
+      "value": 120.0,
+      "provenance": "inferred",
+      "reason": "two minutes of samples at 1 s; to calibrate",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "floor_max_slope_c_per_min": {
+      "value": 0.2,
+      "provenance": "inferred",
+      "reason": "flat within 0.2 C per minute; to calibrate",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "floor_margin_c": {
+      "value": 5.0,
+      "provenance": "inferred",
+      "reason": "the 5 C margin of design v1.0 above the idle floor",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "start_cap_c": {
+      "value": 80.0,
+      "provenance": "inferred",
+      "reason": "night 2 ran with start 75 C over a 72 C floor; cap leaves 12 C below stop",
+      "date": "2026-12-01",
+      "source": "experiment window, Dec 1"
+    },
+    "floor_max_c": {
+      "value": 78.0,
+      "provenance": "inferred",
+      "reason": "a loaded idle above 78 C means something is wrong (airflow, a stuck process): refuse",
+      "date": "2026-12-01",
+      "source": "design v1.2"
+    },
+    "start_hold_s": {
+      "value": 30.0,
+      "provenance": "inferred",
+      "reason": "design v1.0",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "resume_max_c": {
+      "value": 70.0,
+      "provenance": "inferred",
+      "reason": "design v1.0; raised to the start level when the floor is higher",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "resume_hold_s": {
+      "value": 60.0,
+      "provenance": "inferred",
+      "reason": "design v1.0",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "sensor_loss_s": {
+      "value": 3.0,
+      "provenance": "inferred",
+      "reason": "design v1.0; needs calibration of the sensor update rate",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "escalation_stops": {
+      "value": 3,
+      "provenance": "inferred",
+      "reason": "design v1.0: 3 stops in 60 min",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "escalation_window_s": {
+      "value": 3600.0,
+      "provenance": "inferred",
+      "reason": "design v1.0",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "restart_ceiling": {
+      "value": 200,
+      "provenance": "operational",
+      "reason": "design v1.0",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "alias_tolerance_c": {
+      "value": 2.0,
+      "provenance": "inferred",
+      "reason": "aliases agreed within 0.2 C in the Dec 1 read",
+      "date": "2026-12-01",
+      "source": "GN100 sensor read, Dec 1"
+    },
+    "idle_verifier": {
+      "value": "hardware",
+      "provenance": "inferred",
+      "reason": "design A5",
+      "date": "2026-12-01",
+      "source": "design v1.2"
+    },
+    "idle_power_band_w": {
+      "value": 5.0,
+      "provenance": "inferred",
+      "reason": "to calibrate against the loaded-idle power",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "idle_util_max_pct": {
+      "value": 5.0,
+      "provenance": "inferred",
+      "reason": "to calibrate",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "idle_hold_s": {
+      "value": 10.0,
+      "provenance": "inferred",
+      "reason": "to calibrate",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    },
+    "idle_timeout_s": {
+      "value": 120.0,
+      "provenance": "inferred",
+      "reason": "to calibrate from the measured stop delay",
+      "date": "2026-11-30",
+      "source": "GN100 measurements"
+    }
+  }
+}

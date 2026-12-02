@@ -1,0 +1,207 @@
+"""Platform profiles, platform identification and the profile sensor source.
+
+A profile is a JSON file shipped by a platform package (e.g. heatguard-gb10).
+It says which sensors the platform must have, which ones report the same
+point (aliases), their units, how to recognise the machine, and the values the
+policy uses, each with its provenance and evidence.
+
+Platform packages register under the entry point group "heatguard.platforms";
+each entry is a callable returning {"name": ..., "profile_path": ...}.
+"""
+
+import json
+import logging
+import sys
+from typing import Any, Dict, List, Optional, Tuple
+
+from heatguard.gpu import GpuReader, GpuSample
+from heatguard.linux import UNITS, HwmonRaw, read_hwmon, read_text, read_zones
+from heatguard.sensors import CHIP, COMPONENT, FAILED, FRESH, GPU, INVALID, Reading, SensorSource
+
+logger = logging.getLogger(__name__)
+
+ENTRY_POINT_GROUP = "heatguard.platforms"
+VALIDATED, PROVISIONAL, OBSERVE_ONLY = "validated", "provisional", "observe-only"
+DMI_PRODUCT = "/sys/class/dmi/id/product_name"
+DEVICE_TREE_MODEL = "/proc/device-tree/model"
+
+
+class ProfileError(ValueError):
+    """A profile is missing, malformed, or does not fit this machine."""
+
+
+def load_profile(path):
+    # type: (str) -> Dict[str, Any]
+    """Read and check the minimum shape of a profile file."""
+    with open(path, "r") as f:
+        profile = json.load(f)
+    for key in ("platform", "validation_status", "identity", "chip_sensors", "values"):
+        if key not in profile:
+            raise ProfileError("profile %s has no %r" % (path, key))
+    if profile["validation_status"] not in (VALIDATED, PROVISIONAL, OBSERVE_ONLY):
+        raise ProfileError("profile %s: unknown validation_status %r" % (path, profile["validation_status"]))
+    profile["_path"] = path
+    return profile
+
+
+def discover_platforms():
+    # type: () -> Dict[str, str]
+    """Installed platform packages: name -> profile path."""
+    try:
+        from importlib.metadata import entry_points
+    except ImportError:  # Python < 3.8 has no importlib.metadata
+        return {}
+    eps = entry_points()
+    group = eps.select(group=ENTRY_POINT_GROUP) if hasattr(eps, "select") else eps.get(ENTRY_POINT_GROUP, [])
+    found = {}
+    for ep in group:
+        try:
+            spec = ep.load()()
+            found[spec["name"]] = spec["profile_path"]
+        except Exception as e:  # a broken plugin must not stop the others
+            logger.warning("platform plugin %s failed to load: %s", ep.name, e)
+    return found
+
+
+def machine_facts(gpu_name):
+    # type: (Optional[str]) -> Dict[str, Optional[str]]
+    """What identification looks at."""
+    return {"gpu_name": gpu_name, "dmi_product": read_text(DMI_PRODUCT),
+            "device_tree_model": read_text(DEVICE_TREE_MODEL), "os": sys.platform}
+
+
+def identify(profiles, facts):
+    # type: (Dict[str, Dict[str, Any]], Dict[str, Optional[str]]) -> Optional[str]
+    """The first platform whose identity matches the GPU name, DMI product or device tree model."""
+    keys = (("gpu_names", "gpu_name"), ("dmi_product_names", "dmi_product"),
+            ("device_tree_models", "device_tree_model"))
+    for name, profile in sorted(profiles.items()):
+        ident = profile["identity"]
+        for list_key, fact_key in keys:
+            if facts.get(fact_key) and facts[fact_key] in ident.get(list_key, []):
+                return name
+    return None
+
+
+class ProfileSensorSource(SensorSource):
+    """Chip sensors, components and the GPU, as the profile describes them."""
+
+    def __init__(self, profile, thermal_root, hwmon_root, gpu_reader=None):
+        # type: (Dict[str, Any], str, str, Optional[GpuReader]) -> None
+        """Roots are injectable for tests; gpu_reader may be None (no GPU)."""
+        SensorSource.__init__(self)
+        self.profile, self.thermal_root, self.hwmon_root = profile, thermal_root, hwmon_root
+        self.chip = profile["chip_sensors"]
+        self.gpu_reader = gpu_reader
+        self.gpu_last = None  # type: Optional[GpuSample]
+        lo, hi = self.chip.get("valid_range_c", [None, None])
+        self.valid_lo, self.valid_hi = lo, hi
+        self._hwmon_specs = {h["name"]: h for h in self.chip.get("hwmon", [])}
+
+    def missing_expected(self):
+        # type: () -> List[int]
+        """Expected zone indexes absent on this machine (checked before protecting)."""
+        present = {z.index for z in read_zones(self.thermal_root) if self._zone_wanted(z.type)}
+        return [i for i in self.chip.get("expected_zones", []) if i not in present]
+
+    def _zone_wanted(self, zone_type):
+        # type: (str) -> bool
+        """Zone types the profile reads; "*" means every type."""
+        types = self.chip["thermal_zone_types"]
+        return "*" in types or zone_type in types
+
+    def _quality(self, value):
+        # type: (Optional[float]) -> str
+        """failed when unreadable, invalid when outside the valid range."""
+        if value is None:
+            return FAILED
+        if self.valid_lo is not None and not self.valid_lo <= value <= self.valid_hi:
+            return INVALID
+        return FRESH
+
+    def _zone_readings(self, now):
+        # type: (float) -> List[Reading]
+        """ACPI zones of the profile's types; each is its own alias group."""
+        labels = self.chip.get("zone_labels", {})
+        out = []
+        for z in read_zones(self.thermal_root):
+            if not self._zone_wanted(z.type):
+                continue
+            value = None if z.raw is None else UNITS["millicelsius"](z.raw)
+            q = self._quality(value)
+            out.append(Reading("zone%d" % z.index, value if q == FRESH else None, q, now,
+                               {"raw": z.raw, "unit": "millicelsius", "type": z.type, "value_c": value},
+                               CHIP, "zone%d" % z.index, labels.get(str(z.index))))
+        return out
+
+    def _hwmon_reading(self, h, now):
+        # type: (HwmonRaw, float) -> Reading
+        """A chip channel (profile names its device) or a component channel."""
+        spec = self._hwmon_specs.get(h.device)
+        key = h.label or h.channel
+        prefix = h.device if h.device_index == 0 else "%s%d" % (h.device, h.device_index)
+        name = "%s.%s" % (prefix, key)
+        unit = spec["unit"] if spec else "millicelsius"
+        value = None if h.raw is None else UNITS[unit](h.raw)
+        raw = {"raw": h.raw, "unit": unit, "channel": h.channel, "value_c": value}
+        if spec is None:
+            limit = None if h.crit_raw is None else UNITS["millicelsius"](h.crit_raw)
+            q = FAILED if value is None else FRESH
+            return Reading(name, value if q == FRESH else None, q, now, raw, COMPONENT, name, None, limit)
+        alias = spec.get("aliases", {}).get(key)
+        group = "zone%d" % alias if alias is not None else name
+        q = self._quality(value)
+        return Reading(name, value if q == FRESH else None, q, now, raw, CHIP, group)
+
+    def _read(self):
+        # type: () -> List[Reading]
+        """Zones, hwmon channels (chip or component), then the GPU."""
+        import time
+        now = time.monotonic()
+        ignore = set(self.profile.get("components", {}).get("ignore", []))
+        out = self._zone_readings(now)
+        out.extend(self._hwmon_reading(h, now) for h in read_hwmon(self.hwmon_root) if h.device not in ignore)
+        if self.gpu_reader is not None:
+            self.gpu_last = self.gpu_reader.read()
+            q = FRESH if self.gpu_last.temp_c is not None else FAILED
+            out.append(Reading("gpu.nvml_temp", self.gpu_last.temp_c, q, now,
+                               {"source": self.gpu_last.source}, GPU, "gpu.nvml_temp"))
+        return out
+
+
+def profile_values(profile):
+    # type: (Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, str]]
+    """Settings from a profile, and the provenance of each."""
+    values, provenance = {}, {}
+    for key, entry in profile["values"].items():
+        values[key] = entry["value"] if isinstance(entry, dict) else entry
+        provenance[key] = "profile:%s" % (entry.get("provenance", "unknown") if isinstance(entry, dict) else "unknown")
+    return values, provenance
+
+
+def find_profile(name, profile_path):
+    # type: (Optional[str], Optional[str]) -> Optional[str]
+    """An explicit path wins; otherwise the installed platform with that name."""
+    if profile_path:
+        return profile_path
+    if not name:
+        return None
+    path = discover_platforms().get(name)
+    if path is None:
+        raise ProfileError("platform %r is not installed (pip install heatguard-%s)" % (name, name))
+    return path
+
+
+def resolve_auto(gpu_timeout_s):
+    # type: (float) -> Tuple[Optional[str], Dict[str, Optional[str]]]
+    """Identify this machine among the installed platforms."""
+    profiles = {}
+    for name, path in discover_platforms().items():
+        try:
+            profiles[name] = load_profile(path)
+        except (OSError, ValueError) as e:
+            logger.warning("profile for %s unreadable: %s", name, e)
+    facts = machine_facts(GpuReader(gpu_timeout_s).read().name if profiles else None)
+    name = identify(profiles, facts)
+    return (profiles[name]["_path"] if name else None), facts
+

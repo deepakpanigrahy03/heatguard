@@ -18,6 +18,12 @@ Everything is in `python/heatguard/`, standard library only.
 | `heartbeat.py` | the heartbeat file and its fresh/stale reader |
 | `events.py` | the append-only event log |
 | `sensors.py` | the sensor interface, the file source and the test source |
+| `linux.py` | reads thermal zones and hwmon temperature and power channels; unit conversions |
+| `gpu.py` | GPU temperature, power and utilisation (NVML or `nvidia-smi`); the power source for the idle check |
+| `profiles.py` | platform profiles, platform discovery and identification, the profile sensor source |
+| `policy.py` | alias checks, component limits, the rate-of-rise rule, the loaded-idle floor |
+| `parts.py` | builds sensors, power reader and idle verifier from settings; the protection check |
+| `record.py` | the 1 s CSV |
 | `idle.py` | the idle-verification interface and its placeholder |
 | `settings.py`, `defaults.json` | settings from file, environment and command line |
 | `clock.py` | the real clocks and a fake clock for tests |
@@ -117,8 +123,23 @@ Rules for a source:
 
 The A-LEMS adapter in `integrations/alems_sensor_limit.py` is a full example over a real reader.
 
+## 4b. Add a platform
+A platform is a small package with a profile file and one entry point, like `packages/heatguard-gb10`:
+
+```toml
+[project.entry-points."heatguard.platforms"]
+myboard = "heatguard_myboard:platform"     # returns {"name": "myboard", "profile_path": ".../myboard.json"}
+```
+
+The profile (see `gb10.json`) gives:
+* `identity`: GPU names, DMI product names or device-tree models that mean "this machine";
+* `chip_sensors`: thermal zone types, `expected_zones` (missing one refuses protection when `missing_policy` is `refuse`), zone labels, hwmon devices with their unit and `aliases` (channel -> zone it repeats), `valid_range_c`;
+* `components.ignore`: hwmon devices not to record;
+* `values`: any setting, each as `{"value", "provenance", "reason", "date", "source"}`;
+* `validation_status`: `provisional` until the platform passes the validation gate; `observe-only` never protects.
+
 ## 5. Write an idle verifier
-`idle.IdleVerifier` has two methods: `start(now)` once when the job has stopped, then `poll(now)` every tick, returning `None` while checking and an `IdleResult(verified, note)` when done. This version ships `PlaceholderIdleVerifier`, which waits and then always answers `verified=False`. A real verifier (for example: GPU power back near idle, and the model server's active requests at zero, within a time limit) plugs in here.
+`idle.IdleVerifier` has two methods: `start(now)` once when the job has stopped, then `poll(now)` every tick, returning `None` while checking and an `IdleResult(verified, note)` when done. `HardwareIdleVerifier` (the default) checks GPU power against the loaded-idle reference plus a band and utilisation against a maximum, for `hold_s`, within `timeout_s`; an optional `EngineCheck` reads counters from any Prometheus metrics page. `PlaceholderIdleVerifier` waits and always answers `verified=False` (tests).
 
 ## 6. Run heatguard from a harness
 **As a separate process (recommended).** Start `heatguard run --settings ... -- <your batch>` and read its files. Before starting protected work, check the heartbeat:

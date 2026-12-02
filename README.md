@@ -21,7 +21,11 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 | | feature | command or setting |
 |---|---|---|
 | 1 | run any batch under thermal protection, without changing it | `heatguard run --settings FILE -- CMD` |
-| 2 | stop before the machine overheats, wait for it to cool, start again | `stop_c`, `resume_max_c`, `start_max_c` |
+| 2 | stop before the machine overheats, wait for it to cool, start again | `stop_c`, `resume_max_c`, start level |
+| 2a | recognise the machine and read its sensors itself (GB10: 7 ACPI zones, firmware channels, GPU) | `platform: auto`, `heatguard-gb10` |
+| 2b | prove the heat source stopped before restarting: GPU power back at loaded idle, utilisation near 0 | automatic (`idle_verifier: hardware`) |
+| 2c | start level from the measured loaded-idle floor, not a fixed number | `heatguard baseline`, `start_mode: floor` |
+| 2d | name the deciding sensor in every start, stop and resume record | `events.jsonl`, 1 s CSV |
 | 3 | the job stops if the watchdog dies or hangs | automatic (keeper, systemd scope) |
 | 4 | recovery after a crash, before any new work | automatic on restart |
 | 5 | one watchdog per machine | automatic (kernel lock) |
@@ -29,7 +33,7 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 | 7 | continue after a pause, or end the batch | `heatguard resume`, `heatguard cancel` |
 | 8 | check what the sensors report | `heatguard probe` |
 | 9 | a plain reason for every pause, with what to do | `pause_reason` in `status`; [User guide](docs/USER_GUIDE.md#5-why-did-it-pause) |
-| 10 | a record that survives a power cut | `state.json`, `events.jsonl` |
+| 10 | a record that survives a power cut, and a 1 s CSV of every sensor | `state.json`, `events.jsonl`, `samples_*.csv` |
 | 11 | pause for a person when the machine keeps running hot | `escalation_stops`, `restart_ceiling` |
 | 12 | your own temperature source in about 20 lines | `sensor_source: module:Class`; [Developer guide](docs/DEVELOPER_GUIDE.md#4-write-a-sensor-source) |
 | 13 | use it from a platform: refuse work when nothing is watching | heartbeat file and event log |
@@ -54,15 +58,16 @@ heatguard is not on PyPI yet. From a clone:
 git clone https://github.com/deepakpanigrahy03/heatguard
 cd heatguard
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e '.[test]'
+pip install -e '.[test]' -e packages/heatguard-gb10   # core + the GB10 platform
 python -m pytest                      # no hardware needed, about 15 seconds
 bash validation/acceptance.sh         # the crash tests on this machine, about 3 minutes, no GPU
+heatguard probe --settings examples/gb10.json         # what heatguard sees on this machine
 ```
 
-Run a workload under the watchdog:
+Run a workload under the watchdog (GB10, model server loaded and idle for 5 minutes first):
 
 ```bash
-heatguard run --settings my_settings.json -- python my_batch.py
+heatguard run --settings examples/gb10.json -- python my_batch.py
 ```
 
 ## 🧭 Commands
@@ -73,7 +78,8 @@ heatguard run --settings my_settings.json -- python my_batch.py
 | 2 | `heatguard status --settings FILE` | the current state and whether the watchdog's heartbeat is fresh |
 | 3 | `heatguard resume --settings FILE` | let a paused watchdog continue (it still waits for the cool-down and start rules) |
 | 4 | `heatguard cancel --settings FILE` | stop the workload and end the batch |
-| 5 | `heatguard probe --settings FILE` | read every sensor once and print what it sees |
+| 5 | `heatguard probe --settings FILE` | the platform, every sensor, the deciding sensor and the GPU, once |
+| 6 | `heatguard baseline --settings FILE` | measure the loaded-idle floor (server loaded, no requests) |
 
 Any setting can be overridden: `--set stop_c=90` or the environment variable `HEATGUARD_STOP_C=90`.
 
@@ -112,14 +118,11 @@ Examples: [examples/acceptance.json](examples/acceptance.json) (a temperature in
 | `keeper_events.jsonl` | `state_dir` | what the keeper did |
 | `heartbeat.json` | `run_dir` (memory) | a counter and the time, rewritten every second |
 
-## 🧪 Status of this release (0.1.0)
+## 🧪 Status of this release (0.2.0)
 
-This is the crash-safe core. Still to come, in this order:
+New in 0.2.0: its own GB10 sensor readers and platform profile (`heatguard-gb10`), hardware-verified stopping (so restarts after cooling need no person), the start level from the measured loaded-idle floor, the deciding sensor in every record, and a 1 s CSV. Crash safety from 0.1.0 is unchanged.
 
-1. **Verified stopping.** Confirm that the heat source really stopped (for example, that a model server stopped generating), not only that the client exited. Until then every stop ends in `PAUSED_ALERT` and waits for `heatguard resume`.
-2. **Sensors and profiles** per platform (`heatguard-gb10` first), with a rate-of-rise rule.
-3. **Durable recording** for joining with energy data.
-4. **Calibration** and a validation gate per platform.
+The GB10 profile is **provisional**: its values come from one GN100 and have not passed the validation gate, so protection needs `allow_provisional: true`. Still to come: durable recording joined with energy data, calibration and the validation gate per platform, then PyPI.
 
 ## 📚 Documentation
 

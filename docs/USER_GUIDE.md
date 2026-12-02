@@ -10,7 +10,8 @@ git clone https://github.com/deepakpanigrahy03/heatguard
 cd heatguard
 python3 -m venv .venv
 source .venv/bin/activate          # in every new terminal before using heatguard
-pip install -e '.[test]'
+pip install -e '.[test]' -e packages/heatguard-gb10    # core + the GB10 platform
+pip install nvidia-ml-py                                # optional: GPU readings without nvidia-smi
 ```
 
 Check it on this machine:
@@ -20,7 +21,27 @@ bash validation/acceptance.sh       # about 3 minutes, crash tests, no GPU work
 ```
 The acceptance run ends with a SUMMARY: six PASS lines and the supervision mode. `systemd_scope` is the best mode; `process_group_only` means no systemd user session was found (see section 9).
 
-## 2. Write a settings file
+## 2. On a GB10 machine: use the platform
+`heatguard-gb10` knows the machine: its 7 ACPI zones, the firmware channels that repeat them, and provisional values with their provenance. The whole settings file can be two lines ([examples/gb10.json](../examples/gb10.json)):
+
+```json
+{"platform": "gb10", "allow_provisional": true}
+```
+
+`allow_provisional` is required because the GB10 values come from one machine and have not passed the validation gate. Check what heatguard sees:
+
+```bash
+heatguard probe --settings examples/gb10.json
+```
+It prints the platform, the profile status, the reason protection would be refused (if any), every sensor with its alias group, the hottest chip sensor, GPU power and utilisation, and which settings came from where.
+
+**Start the model server first, and let it sit idle for 5 minutes.** On a GB10 the start level is not a fixed number: before the first start, heatguard waits `floor_settle_s` (300 s), then measures the machine's **loaded-idle floor** (the hottest sensor with the server loaded and no requests) over a flat 2-minute window. Start level = floor + 5 C, at most 80 C; a floor above 78 C means something is wrong and heatguard refuses. Measure it on its own with `heatguard baseline --settings examples/gb10.json`.
+
+**Restarts need no person** on a GB10: after a thermal stop heatguard checks that GPU power is back at the loaded-idle level (measured with the floor) and GPU utilisation is near 0 for 10 seconds, then cools and restarts. If the GPU stays busy (for example the model server keeps generating, or someone else uses it), it pauses.
+
+Every operator value overrides the profile's; `probe` and the state file show the provenance of each value (`default`, `profile:inferred`, `operator`).
+
+## 2b. Write your own settings file
 heatguard has **no built-in temperatures**. You must give them; without them it refuses to start. This is on purpose: a safety tool should never run on numbers nobody chose.
 
 `my_settings.json`:
@@ -97,6 +118,11 @@ Pressing Ctrl+C in the watchdog's terminal, or `systemctl stop` on its service, 
 | `launch_failed` | the job could not be started | check the command; see `events.jsonl` |
 | `recovery` | the watchdog restarted after a crash; nothing was left running | see why it crashed (its log), then `resume` |
 | `recovery_survivor` | the watchdog restarted after a crash and stopped a job the old one left running | as above |
+| `floor_not_stable` | the loaded-idle floor never stayed flat within `floor_timeout_s` | wait until the server is loaded and idle; check nothing else runs |
+| `floor_too_high` | the loaded-idle floor is above `floor_max_c` | check airflow, dust, room, and processes busy at idle |
+| `component_hot` | a component (SSD, network card) reached its own limit, with `component_stop` on | check that part's cooling |
+
+On a GB10, `idle_not_verified` means GPU power or utilisation did not return to the loaded-idle level within `idle_timeout_s`: the model server may still be generating, or another program uses the GPU. The note in `events.jsonl` (`idle_result`) gives the last power and utilisation.
 
 ## 6. Files it writes
 
@@ -107,6 +133,7 @@ Pressing Ctrl+C in the watchdog's terminal, or `systemctl stop` on its service, 
 | `keeper_events.jsonl` | same folder | what the keeper did |
 | `heartbeat.json` | `$XDG_RUNTIME_DIR/heatguard/` (in memory) | a counter and the time, rewritten every second |
 | `request.json` | same folder | a `resume` or `cancel` request waiting to be read |
+| `samples_<session>_<watchdog>.csv` | `state_dir` | one row per second: state, hottest sensor, every sensor converted and raw, GPU temperature, power and utilisation |
 | `heatguard.lock` | `/run/lock/` (or the temp folder) | the one-per-machine lock |
 
 Change the folders with `state_dir`, `run_dir` and `lock_path` in the settings.
@@ -146,6 +173,19 @@ Force a mode with `use_systemd_scope`: `"auto"` (default), `"always"` (refuse to
 | `test_mode` | false | accept unverified idle (restarts after cooling without a person). **For tests only** |
 | `recovery_auto_resume` | false | after a crash, continue without a person, once idle is verified (in this version only together with `test_mode`) |
 | `session_id` | generated | a name for the batch, kept across watchdog restarts |
+| `platform` | none | `auto` (recognise the machine), a name such as `gb10`, or none |
+| `allow_provisional` | false | protect with a provisional profile |
+| `start_mode` | `fixed` (GB10: `floor`) | `fixed` uses `start_max_c`; `floor` measures the loaded-idle floor |
+| `floor_settle_s`, `floor_window_s`, `floor_max_slope_c_per_min` | 300, 120, 0.2 | wait before measuring; window length; how flat it must be |
+| `floor_margin_c`, `start_cap_c`, `floor_max_c` | 5 (GB10: cap 80, max 78) | start = floor + margin, at most the cap; refuse above the maximum floor |
+| `idle_verifier` | `hardware` | `hardware` (power and utilisation) or `placeholder` (tests) |
+| `idle_power_source` | `gpu` | `gpu` (NVML or nvidia-smi) or `hwmon:<device>:<label>` (a firmware power rail) |
+| `idle_power_w` | measured | loaded-idle power; set it to skip the floor measurement in `fixed` mode |
+| `idle_power_band_w`, `idle_util_max_pct`, `idle_hold_s`, `idle_timeout_s` | 5, 5, 10, 120 | how close to idle, for how long, within what time |
+| `engine_check_url`, `engine_check_metrics` | none | optional: a metrics page whose counters must read 0 (e.g. `http://localhost:8000/metrics`, `["vllm:num_requests_running"]`) |
+| `component_margin_c`, `component_stop` | 5, false | warn this far below a component's own limit; stop only when on |
+| `rate_rule_enabled` | false | the rate-of-rise rule (needs `rate_stop_delay_s` from calibration) |
+| `record_csv` | true | write the 1 s CSV |
 
 Any setting can also come from the environment (`HEATGUARD_STOP_C=90`) or the command line (`--set stop_c=90`); the command line wins.
 

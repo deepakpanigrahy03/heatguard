@@ -99,8 +99,9 @@ Promises are only worth what tests show. heatguard is checked at three levels:
 * All six passed on an Acer GN100 and on a DGX Spark, on Dec 1, 2026. See [TEST_MATRIX.md](TEST_MATRIX.md).
 
 ## 8. What it does not do (yet)
-* It does not yet **prove** that the heat source stopped. When a job talks to a model server, stopping the job may not stop the server. Until verified stopping arrives, every stop ends in `PAUSED_ALERT` and waits for `heatguard resume`.
-* It has no built-in sensor reader per platform yet. Temperatures come through a **sensor source** you name in the settings (a text file for tests, or the A-LEMS reader on GB10).
+* Its GB10 values are **provisional**: measured on one machine, not yet through a validation gate, so protection needs an explicit opt-in.
+* It proves the heat source stopped from the **hardware** (GPU power back at its loaded-idle level, utilisation near 0). It cannot tell which program used the GPU; another user of a shared model server keeps it from verifying, and it pauses.
+* Only the GB10 has a platform profile so far; other machines are recorded but not protected.
 * It does not control fans or clock speeds, and it does not predict chip damage.
 * Its example temperature values come from one cleaned machine. They are **not a vendor specification and not a guaranteed safe limit**.
 

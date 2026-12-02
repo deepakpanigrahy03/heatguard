@@ -19,6 +19,7 @@ from heatguard.events import EventLog
 from heatguard.heartbeat import HeartbeatWriter, boot_id
 from heatguard.idle import IdleVerifier
 from heatguard.lock import InstanceLock
+from heatguard.policy import FloorMeter, RateRule, alias_spreads, hot_components
 from heatguard.rules import Escalation, HoldTimer, SensorMonitor, StopCounter
 from heatguard.sensors import SensorSource
 from heatguard.statefile import StateFileError, atomic_write_json, read_json
@@ -46,9 +47,14 @@ def file_paths(settings):
 class Watchdog(object):
     """State machine plus recovery; the CLI wires real parts, tests wire fakes."""
 
-    def __init__(self, settings, command, sensors, launcher, idle, clock, watchdog_id=None):
-        # type: (Dict[str, Any], List[str], SensorSource, Any, IdleVerifier, Any, Optional[str]) -> None
-        """All collaborators are injected so the logic runs without hardware."""
+    def __init__(self, settings, command, sensors, launcher, idle, clock, watchdog_id=None, recorder=None,
+                 power_reader=None):
+        # type: (Dict[str, Any], List[str], SensorSource, Any, IdleVerifier, Any, Optional[str], Any, Any) -> None
+        """All collaborators are injected so the logic runs without hardware.
+
+        recorder: optional 1 s CSV writer; power_reader: the power source the idle
+        check uses, read during the floor measurement so both use the same figure.
+        """
         self.s, self.command, self.sensors = settings, list(command), sensors
         self.launcher, self.idle, self.clock = launcher, idle, clock
         self.id = watchdog_id or uuid.uuid4().hex[:12]
@@ -67,6 +73,16 @@ class Watchdog(object):
         self.cancel_requested = False
         self._stop_started, self._killed = 0.0, False
         self._was_lost, self._last_log = False, None  # type: bool, Optional[float]
+        self.recorder, self.power_reader = recorder, power_reader
+        fixed = settings["start_mode"] == "fixed"
+        # Fixed levels come from settings; in floor mode they are set by the floor measurement (A6).
+        self.start_level = settings["start_max_c"] if fixed else None  # type: Optional[float]
+        self.resume_level = settings["resume_max_c"] if fixed else None  # type: Optional[float]
+        self.floor = None  # type: Optional[Dict[str, Any]]
+        self.hottest = None  # type: Any
+        self.hot_now = []  # type: List[Any]
+        self._alias_flagged, self._hot_flagged = set(), set()  # type: set, set
+        self._started_mono = clock.monotonic()
         self._build_rules()
 
     def _build_rules(self):
@@ -78,6 +94,9 @@ class Watchdog(object):
         self.stop_counter = StopCounter(s["stop_c"], s["stop_hits"])
         self.monitor = SensorMonitor(s["sensor_loss_s"], s["required_sensors"], now)
         self.escalation = Escalation(s["escalation_stops"], s["escalation_window_s"])
+        self.rate = RateRule(bool(s["rate_rule_enabled"]), s["rate_window_s"], s["rate_stop_delay_s"],
+                             s["stop_c"], s["rate_min_points"])
+        self.floor_meter = FloorMeter(s["floor_window_s"], s["floor_max_slope_c_per_min"], s["floor_min_points"])
 
     # ----- start and recovery -------------------------------------------------
 
@@ -176,7 +195,8 @@ class Watchdog(object):
             "pause_reason": self.pause_reason, "supervision": self.launcher.supervision,
             "workload": self.handle.to_state() if self.handle else None,
             "mono": self.clock.monotonic(), "wall": self.clock.wall(), "boot_id": boot_id(),
-            "pid": os.getpid(),
+            "pid": os.getpid(), "start_level_c": self.start_level, "resume_level_c": self.resume_level,
+            "floor": self.floor, "settings_provenance": self.s.get("_provenance"),
         })
 
     # ----- the tick -----------------------------------------------------------
@@ -212,7 +232,45 @@ class Watchdog(object):
         if lost != self._was_lost:
             self.events.emit("monitoring_lost" if lost else "monitoring_restored")
             self._was_lost = lost
-        return hottest.temp_c if hottest is not None and not lost else None
+        self.hottest = hottest if hottest is not None and not lost else None
+        self._check_extras(readings or [])
+        self._record(readings)
+        return self.hottest.temp_c if self.hottest is not None else None
+
+    def _decider(self):
+        # type: () -> Dict[str, Any]
+        """The deciding sensor, for every start, stop and resume record (design A7)."""
+        h = self.hottest
+        if h is None:
+            return {"sensor": None, "label": None, "value_c": None}
+        return {"sensor": h.sensor, "label": h.label, "value_c": h.temp_c}
+
+    def _check_extras(self, readings):
+        # type: (List[Any]) -> None
+        """Alias disagreement and hot components: one event when each starts and ends."""
+        spreads = dict(alias_spreads(readings, self.s["alias_tolerance_c"]))
+        for group in set(spreads) ^ self._alias_flagged:
+            kind = "alias_disagreement" if group in spreads else "alias_agreement_restored"
+            self.events.emit(kind, group=group, spread_c=spreads.get(group))
+        self._alias_flagged = set(spreads)
+        self.hot_now = hot_components(readings, self.s["component_margin_c"])
+        names = {r.sensor: r for r in self.hot_now}
+        for name in set(names) ^ self._hot_flagged:
+            r = names.get(name)
+            self.events.emit("component_hot" if r else "component_cooled", sensor=name,
+                             value_c=r.temp_c if r else None, limit_c=r.limit_c if r else None)
+        self._hot_flagged = set(names)
+
+    def _record(self, readings):
+        # type: (Optional[List[Any]]) -> None
+        """One CSV row per tick, when recording is on."""
+        if self.recorder is None:
+            return
+        d = self._decider()
+        base = {"wall": round(self.clock.wall(), 3), "mono": round(self.clock.monotonic(), 3),
+                "state": self.state.value if self.state else "", "hottest_c": d["value_c"],
+                "hottest_sensor": d["sensor"], "restart_count": self.restart_count}
+        self.recorder.write(base, readings, getattr(self.sensors, "gpu_last", None))
 
     def _handle_requests(self, now):
         # type: (float) -> None
@@ -273,13 +331,44 @@ class Watchdog(object):
         if self.monitor.lost(now):
             self._pause("sensor_loss")
             return
-        if self.need_resume_rule:
-            if self.resume_hold.update(hottest_c is not None and hottest_c <= self.s["resume_max_c"], now):
-                self.need_resume_rule = False
-                self.events.emit("resume_rule_met")
+        if self.start_level is None:
+            self._measure_floor(now, hottest_c)
             return
-        if self.start_hold.update(hottest_c is not None and hottest_c <= self.s["start_max_c"], now):
+        if self.need_resume_rule:
+            if self.resume_hold.update(hottest_c is not None and hottest_c <= self.resume_level, now):
+                self.need_resume_rule = False
+                self.events.emit("resume_rule_met", resume_level_c=self.resume_level, **self._decider())
+            return
+        if self.start_hold.update(hottest_c is not None and hottest_c <= self.start_level, now):
+            self.events.emit("start_rule_met", start_level_c=self.start_level, **self._decider())
             self._launch()
+
+    def _measure_floor(self, now, hottest_c):
+        # type: (float, Optional[float]) -> None
+        """Design A6: after the settle time, a stable window sets the start and resume levels."""
+        s = self.s
+        settled_at = self._started_mono + s["floor_settle_s"]
+        if now < settled_at:
+            return  # the server may still be loading: a floor taken now comes out too high
+        power = self.power_reader.read().power_w if self.power_reader is not None else None
+        result = self.floor_meter.add(now, hottest_c, power)
+        if result is None or not result.stable:
+            if now - settled_at > s["floor_timeout_s"]:
+                self.events.emit("floor_measured", outcome="not_stable", last=result._asdict() if result else None)
+                self._pause("floor_not_stable")
+            return
+        self.floor = dict(result._asdict(), sensor=self._decider()["sensor"])
+        if result.floor_c > s["floor_max_c"]:
+            self.events.emit("floor_measured", outcome="too_high", floor_max_c=s["floor_max_c"], **self.floor)
+            self._pause("floor_too_high")
+            return
+        self.start_level = min(result.floor_c + s["floor_margin_c"], s["start_cap_c"])
+        self.resume_level = max(s["resume_max_c"], self.start_level)
+        if getattr(self.idle, "idle_power_w", "absent") is None and result.idle_power_w is not None:
+            self.idle.idle_power_w = result.idle_power_w  # the loaded-idle power reference (A5)
+        self.events.emit("floor_measured", outcome="ok", start_level_c=self.start_level,
+                         resume_level_c=self.resume_level, **self.floor)
+        self._persist()
 
     def _launch(self):
         # type: () -> None
@@ -311,10 +400,17 @@ class Watchdog(object):
         if self.monitor.lost(now):
             self._begin_stop("sensor_loss", pause=True)
             return
+        rate_fired = self.rate.update(now, hottest_c)  # fed every tick so its window stays current
         if self.stop_counter.update(hottest_c):
             self.escalation.record(now)
-            self.events.emit("stop_rule", hottest_c=hottest_c, stop_c=self.s["stop_c"])
+            self.events.emit("stop_rule", stop_c=self.s["stop_c"], hits=self.s["stop_hits"], **self._decider())
             self._begin_stop("over_temperature", pause=False)
+        elif rate_fired:
+            self.escalation.record(now)
+            self.events.emit("rate_rule", projected_c=self.rate.last_projection, **self._decider())
+            self._begin_stop("rate_of_rise", pause=False)
+        elif self.hot_now and self.s["component_stop"]:
+            self._begin_stop("component_hot", pause=True)
 
     def _workload_exited(self, code):
         # type: (int) -> None
@@ -378,8 +474,9 @@ class Watchdog(object):
         if self.monitor.lost(now):
             self._pause("sensor_loss")
             return
-        if self.resume_hold.update(hottest_c is not None and hottest_c <= self.s["resume_max_c"], now):
+        if self.resume_hold.update(hottest_c is not None and hottest_c <= self.resume_level, now):
             self.need_resume_rule = False
+            self.events.emit("resume_rule_met", resume_level_c=self.resume_level, **self._decider())
             self._enter(State.WAIT_START, "resume_rule_met")
 
     # ----- loop and exit ------------------------------------------------------
@@ -390,8 +487,10 @@ class Watchdog(object):
         if self._last_log is not None and now - self._last_log < self.s["log_every_s"]:
             return
         self._last_log = now
-        logger.info("status: state=%s hottest=%s C restarts=%d pause_reason=%s", self.state.value,
-                    "none" if hottest_c is None else "%.1f" % hottest_c, self.restart_count, self.pause_reason)
+        d = self._decider()
+        logger.info("status: state=%s hottest=%s C (%s) start_level=%s restarts=%d pause_reason=%s",
+                    self.state.value, "none" if hottest_c is None else "%.1f" % hottest_c, d["sensor"],
+                    self.start_level, self.restart_count, self.pause_reason)
 
     def run(self):
         # type: () -> State
@@ -408,3 +507,5 @@ class Watchdog(object):
         """Clean exit only: remove the heartbeat and release the lock."""
         self.heartbeat.remove()
         self.lock.release()
+        if self.recorder is not None:
+            self.recorder.close()

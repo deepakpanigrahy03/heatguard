@@ -18,6 +18,10 @@ INVALID = "invalid"
 FAILED = "failed"
 UNAVAILABLE = "unavailable"
 
+CHIP = "chip"
+COMPONENT = "component"
+GPU = "gpu"
+
 
 @dataclass
 class Reading(object):
@@ -28,6 +32,10 @@ class Reading(object):
     quality: str
     mono: float
     raw: Optional[Dict[str, Any]] = None
+    kind: str = "chip"  # "chip" decides; "component" has its own limit; "gpu" is recorded only
+    group: Optional[str] = None  # alias group: sensors reporting the same physical point
+    label: Optional[str] = None  # human name, e.g. "package max"
+    limit_c: Optional[float] = None  # a component's own critical limit, when published
 
 
 class SensorSource(ABC):
@@ -51,8 +59,8 @@ class SensorSource(ABC):
 
     def hottest(self):
         # type: () -> Optional[Reading]
-        """Highest fresh reading from the last read; None when there is none."""
-        fresh = [r for r in self._last if r.quality == FRESH and r.temp_c is not None]
+        """Highest fresh chip reading from the last read; None when there is none."""
+        fresh = [r for r in self._last if r.quality == FRESH and r.temp_c is not None and r.kind == CHIP]
         return max(fresh, key=lambda r: r.temp_c) if fresh else None
 
 

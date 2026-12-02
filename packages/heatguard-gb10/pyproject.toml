@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "heatguard-gb10"
+version = "0.2.0"
+description = "NVIDIA GB10 platform for heatguard: sensors and profile for DGX Spark, Acer GN100 and other GB10 systems"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [
+  {name = "Deepak Panigrahy", email = "deepakp@tamu.edu"},
+  {name = "Sirisha Kota"},
+]
+dependencies = ["heatguard>=0.2.0"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+]
+
+[project.optional-dependencies]
+nvml = ["nvidia-ml-py"]
+
+[project.entry-points."heatguard.platforms"]
+gb10 = "heatguard_gb10:platform"
+
+[project.urls]
+Source = "https://github.com/deepakpanigrahy03/heatguard"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.setuptools.package-data]
+heatguard_gb10 = ["gb10.json"]

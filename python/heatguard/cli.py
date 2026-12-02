@@ -4,7 +4,8 @@
   heatguard status --settings FILE          state file and heartbeat, as JSON
   heatguard resume --settings FILE          ask a paused watchdog to resume (resume rule, then start rule)
   heatguard cancel --settings FILE          stop the workload and end the batch
-  heatguard probe --settings FILE           one sensor read, as JSON
+  heatguard probe --settings FILE           platform, sensors, decision and GPU, as JSON
+  heatguard baseline --settings FILE        measure the loaded-idle floor (server loaded, no requests)
 """
 
 import argparse
@@ -19,9 +20,11 @@ from typing import List, Optional
 
 from heatguard.clock import SystemClock
 from heatguard.heartbeat import read_heartbeat
-from heatguard.idle import PlaceholderIdleVerifier
 from heatguard.lock import AlreadyRunning
-from heatguard.sensors import load_source
+from heatguard.parts import build_power, build_sensors, build_verifier, protection_refusal
+from heatguard.policy import FloorMeter, alias_spreads
+from heatguard.profiles import machine_facts
+from heatguard.record import SamplesCsv
 from heatguard.settings import SettingsError, load_settings
 from heatguard.statefile import atomic_write_json, read_json
 from heatguard.states import State
@@ -38,7 +41,7 @@ def _parser():
     """Shared options on every subcommand."""
     p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "status", "resume", "cancel", "probe"):
+    for name in ("run", "status", "resume", "cancel", "probe", "baseline"):
         sp = sub.add_parser(name)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -63,11 +66,17 @@ def cmd_run(settings, command):
     clock = SystemClock()
     watchdog_id = uuid.uuid4().hex[:12]
     paths = file_paths(settings)
-    sensors = load_source(settings["sensor_source"], settings["sensor_source_options"],
-                         settings["sensor_source_path"])
+    sensors, gpu = build_sensors(settings)
+    refusal = protection_refusal(settings, sensors)
+    if refusal:
+        logger.error("refusing to protect: %s", refusal)
+        return EXIT_REFUSED
+    power = build_power(settings, gpu)
     launcher = Launcher(settings, watchdog_id, paths["heartbeat"], paths["keeper_events"])
-    idle = PlaceholderIdleVerifier(settings["idle_placeholder_wait_s"])
-    dog = Watchdog(settings, command, sensors, launcher, idle, clock, watchdog_id)
+    recorder = SamplesCsv(settings["state_dir"], settings["session_id"] or "session", watchdog_id) \
+        if settings["record_csv"] else None
+    dog = Watchdog(settings, command, sensors, launcher, build_verifier(settings, power), clock, watchdog_id,
+                   recorder=recorder, power_reader=power)
     # SIGTERM / SIGINT mean "stop the batch": the workload must not outlive supervision.
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: setattr(dog, "cancel_requested", True))
@@ -98,13 +107,50 @@ def cmd_request(settings, action):
 
 def cmd_probe(settings):
     # type: (dict) -> int
-    """One read of the configured sensor source."""
-    source = load_source(settings["sensor_source"], settings["sensor_source_options"],
-                         settings["sensor_source_path"])
+    """Platform, profile status, every sensor, the decision and the GPU, in one read."""
+    source, gpu = build_sensors(settings)
     readings = source.read()
     hottest = source.hottest()
-    _out({"readings": [asdict(r) for r in readings], "hottest": asdict(hottest) if hottest else None})
+    profile = settings["_profile"] or {}
+    power = build_power(settings, gpu).read()
+    _out({
+        "platform": profile.get("platform"), "profile_status": profile.get("validation_status"),
+        "profile_path": profile.get("_path"), "machine": machine_facts(power.name),
+        "protection_refusal": protection_refusal(settings, source),
+        "missing_expected_zones": source.missing_expected() if hasattr(source, "missing_expected") else None,
+        "hottest": asdict(hottest) if hottest else None,
+        "alias_disagreements": alias_spreads(readings, settings["alias_tolerance_c"]),
+        "gpu": power._asdict(), "readings": [asdict(r) for r in readings],
+        "settings_provenance": {k: v for k, v in settings["_provenance"].items() if v != "default"},
+    })
     return EXIT_OK
+
+
+def cmd_baseline(settings):
+    # type: (dict) -> int
+    """Measure the loaded-idle floor once, as the watchdog would before its first start."""
+    source, gpu = build_sensors(settings)
+    power = build_power(settings, gpu)
+    meter = FloorMeter(settings["floor_window_s"], settings["floor_max_slope_c_per_min"],
+                       settings["floor_min_points"])
+    clock = SystemClock()
+    begin = clock.monotonic()
+    logger.info("baseline: settling %.0f s, then %.0f s windows until flat (slope within %.2f C/min)",
+                settings["floor_settle_s"], settings["floor_window_s"], settings["floor_max_slope_c_per_min"])
+    clock.sleep(settings["floor_settle_s"])
+    while clock.monotonic() - begin < settings["floor_settle_s"] + settings["floor_timeout_s"]:
+        source.read()
+        hottest = source.hottest()
+        result = meter.add(clock.monotonic(), hottest.temp_c if hottest else None, power.read().power_w)
+        if result is not None and result.stable:
+            _out(dict(result._asdict(), sensor=hottest.sensor if hottest else None, outcome="ok"))
+            return EXIT_OK
+        if result is not None:
+            logger.info("baseline: not flat yet (slope %s C/min over %d samples)", result.slope_c_per_min,
+                        result.samples)
+        clock.sleep(settings["tick_s"])
+    _out({"outcome": "not_stable"})
+    return EXIT_REFUSED
 
 
 def main(argv=None):
@@ -124,6 +170,8 @@ def main(argv=None):
             return cmd_status(settings)
         if args.cmd == "probe":
             return cmd_probe(settings)
+        if args.cmd == "baseline":
+            return cmd_baseline(settings)
         return cmd_request(settings, args.cmd)
     except AlreadyRunning as e:
         logger.error("%s", e)

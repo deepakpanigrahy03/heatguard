@@ -37,6 +37,11 @@ Legend: ✅ passed · ❌ failed · ⬜ not yet tested · — not applicable
 | 6 | GB10 sensors through the A-LEMS adapter | `heatguard probe` with `examples/gb10_with_alems.json` | ⬜ | ⬜ | — |
 | 7 | user service with restart on failure | `examples/heatguard.service` | ⬜ | ⬜ | — |
 | 8 | macOS end to end | unit tests + acceptance on a Mac | — | — | ⬜ |
+| 9 | GB10 platform recognised, 7 zones, aliases agree (0.2.0) | `gpu_kit.sh` step 1 (probe) | ⬜ | ⬜ | ✅ (GN100 sensor files, Dec 1 values) |
+| 10 | loaded-idle floor and idle power | `gpu_kit.sh` step 2 (baseline) | ⬜ | ⬜ | ✅ (simulated) |
+| 11 | server stops when its client is killed; stop delay | `gpu_kit.sh` step 3 | ⬜ | ⬜ | — |
+| 12 | real thermal stop, hardware-verified idle, automatic restart, DONE | `gpu_kit.sh` step 4 | ⬜ | ⬜ | ✅ (simulated sensors and power) |
+| 13 | GN100 power from an SPBM rail | `POWER_SOURCE=hwmon:spbm:<label> gpu_kit.sh` | ⬜ | — | — |
 
 ## Report your results
 Run on your machine:

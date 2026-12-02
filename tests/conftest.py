@@ -131,3 +131,54 @@ def rig_factory(tmp_path):
     yield build
     for r in made:
         r.dog.lock.release()
+
+
+# ----- GB10 fixtures (values from the GN100 sensor read of Dec 1, 2026) ---------------------
+
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "packages", "heatguard-gb10", "python"))
+GB10_PROFILE = os.path.join(ROOT, "packages", "heatguard-gb10", "python", "heatguard_gb10", "gb10.json")
+
+GN100_ZONES = [76600, 65600, 74000, 65900, 65700, 76700, 71600]
+GN100_HWMON = [
+    ("acpi_fan", []),
+    ("acpitz", [("temp%d" % (i + 1), None, v, None) for i, v in enumerate(
+        [76700, 65600, 74100, 65900, 65700, 76700, 71600])]),
+    ("nvme", [("temp1", "Composite", 56850, 84850), ("temp2", "Sensor 1", 60850, None),
+              ("temp3", "Sensor 2", 56850, None)]),
+    ("mlx5", [("temp1", "asic", 65000, 105000)]),
+    ("mlx5", [("temp1", "asic", 65000, 105000)]),
+    ("spbm", [("temp1", "tj_max", 34990, None), ("temp2", "cpu_e_clu0", 33900, None),
+              ("temp3", "cpu_p_clu0", 34740, None), ("temp4", "cpu_e_clu1", 33930, None),
+              ("temp5", "cpu_p_clu1", 33910, None), ("temp6", "gpu", 34990, None),
+              ("temp7", "soc", 34480, None), ("temp8", "dla", 27290, None)]),
+    ("mt7925_phy0", [("temp1", None, 61000, None)]),
+]
+
+
+def make_sysfs(base, zones=None, hwmon=None, skip_zones=()):
+    """A fake /sys/class/thermal and /sys/class/hwmon; returns (thermal_root, hwmon_root)."""
+    thermal, hw = os.path.join(base, "thermal"), os.path.join(base, "hwmon")
+    for i, raw in enumerate(GN100_ZONES if zones is None else zones):
+        if i in skip_zones:
+            continue
+        d = os.path.join(thermal, "thermal_zone%d" % i)
+        os.makedirs(d)
+        open(os.path.join(d, "type"), "w").write("acpitz\n")
+        open(os.path.join(d, "temp"), "w").write("%d\n" % raw)
+    for n, (name, channels) in enumerate(GN100_HWMON if hwmon is None else hwmon):
+        d = os.path.join(hw, "hwmon%d" % n)
+        os.makedirs(d)
+        open(os.path.join(d, "name"), "w").write(name + "\n")
+        for ch, label, raw, crit in channels:
+            open(os.path.join(d, ch + "_input"), "w").write("%d\n" % raw)
+            if label:
+                open(os.path.join(d, ch + "_label"), "w").write(label + "\n")
+            if crit:
+                open(os.path.join(d, ch + "_crit"), "w").write("%d\n" % crit)
+    return thermal, hw
+
+
+def set_zone(thermal_root, index, millic):
+    """Change one zone's value in a fake tree."""
+    open(os.path.join(thermal_root, "thermal_zone%d" % index, "temp"), "w").write("%d\n" % millic)

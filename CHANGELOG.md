@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0 (2026-12-01)
+
+New
+- Platform profiles with provenance and evidence for every value, validation status (`validated`, `provisional`, `observe-only`), expected sensors, aliases, valid range; platform packages found through the `heatguard.platforms` entry point.
+- `heatguard-gb10` (in `packages/heatguard-gb10`): the 7 ACPI zones, the firmware `spbm` channels (hundredths of a kelvin) and the hwmon copy of the zones as aliases; identified by the GPU name. DGX Spark (no `spbm`) supported.
+- Generic observe-only profile for unknown machines: probe and recording work, protection refuses.
+- Linux readers for thermal zones and hwmon; GPU temperature, power and utilisation from NVML or `nvidia-smi`; power from a named hwmon channel (`idle_power_source`).
+- Hardware-verified stopping: GPU power within the loaded-idle band and utilisation near 0 for `idle_hold_s`; optional engine check on any Prometheus metrics page (vLLM, SGLang). Restarts after cooling no longer need a person.
+- Start level from the loaded-idle floor (`start_mode: floor`): after `floor_settle_s`, a flat window sets start and resume levels, capped, with refusal above `floor_max_c`. `heatguard baseline` measures it alone.
+- The deciding sensor in every `start_rule_met`, `stop_rule`, `resume_rule_met` event and the status line.
+- Components (NVMe, network, Wi-Fi) recorded and judged against their own critical limits (`component_hot`; stop only with `component_stop`).
+- Alias disagreement events.
+- Rate-of-rise rule, present and off until calibrated.
+- 1 s CSV of every sensor, converted and raw (`samples_<session>_<watchdog>.csv`).
+- `validation/gpu_kit.sh`, `validation/load_client.py`, `validation/stop_delay.py`: GPU tests with any OpenAI-compatible server.
+
+Changed
+- `probe` reports platform, profile status, refusal reason, aliases, GPU and settings provenance.
+- Settings: profile values sit under the operator's; the provenance of every value is kept in the state file.
+
 ## Unreleased
 
 Docs

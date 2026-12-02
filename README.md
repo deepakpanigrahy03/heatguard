@@ -43,9 +43,9 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 
 ## 🖥️ `heatguard show`
 
-![heatguard show on an Acer Veriton GN100](assets/show_preview.svg)
+![heatguard show on an Acer Veriton GN100](assets/show_gn100.png)
 
-*A real reading on an Acer Veriton GN100, 2026-12-02. Green, yellow and red show the headroom to each limit; grey rows are copies of a point already shown.*
+*A real `heatguard show --watch` screen on an Acer Veriton GN100, Dec 2, 2026, with the machine idle. Green, yellow and red show the headroom to each limit. PROCHOT reads 1 on this machine even at idle, so on its own it is not a sign of throttling.*
 
 ## 🌡️ What it guards (GB10)
 

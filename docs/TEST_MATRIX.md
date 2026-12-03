@@ -69,8 +69,8 @@ and open an issue with the "Test report" template: paste the SUMMARY block and y
 |---|---|---|---|---|---|
 | X1 | sensors read, roles right | `heatguard show` | ✅ Dec 2: 6 deciding, SSD at 75.85 C, dead channels ignored | ✅ Dec 2: pressure 0 nominal; 40 sensors (24 die probes) through IOHID | ✅ (unit, from the real reads) |
 | X2 | stop level from the published limit | `heatguard show` | ✅ 90 C from its 100 C limit | — (inferred 95 C) | ✅ (100 C -> 90, 105 C -> 95) |
-| X3 | full cycle: stop, idle verified, cool, restart | `heatguard run` with a load | ⬜ | ⬜ | ✅ (heatguard run on the ThinkPad's files) |
-| X4 | crash tests | `validation/acceptance.sh` | ✅ b, a, c, a2 PASS in systemd_scope (d, e not yet reported) | ⬜ (macOS: process groups) | — |
+| X3 | full cycle: stop, idle verified, cool, restart | `heatguard run` with a load | ✅ Dec 2: 3 stops at 70-71 C (test level 70), 2 idles verified (11 s), 2 restarts, then escalation pause; cancelled cleanly | ✅ Dec 2: stops at 58 C (test level), idle verified, restart; one idle check failed at a 10 % limit (Mac at rest: 11-15 %), limit now 25 % | ✅ (heatguard run on the ThinkPad's files) |
+| X4 | crash tests | `validation/acceptance.sh` | ✅ b, a, c, a2 PASS in systemd_scope (d, e not yet reported) | ⬜ (macOS: process groups; keeper uses parent polling, no prctl) | — |
 | X5 | `heatguard record` beside a GPU batch | `heatguard record` | GN100 Dec 2, 09:35-14:14: 15,736 rows, peak 83.8 C, PROCHOT 1 throughout | — | ✅ (unit, CLI) |
-| X6 | Mac run under load watched | `heatguard run` with `yes` on every core | — | ⬜ started Dec 2 (pressure only, 0.3.0) | — |
+| X6 | Mac die temperatures in `show` | `heatguard show` | — | ✅ Dec 2: 24 die probes decide, 43-53 C at rest, on Mac16,10 | ✅ (unit) |
 

@@ -5,7 +5,7 @@ Registers the "mac" profile under the "heatguard.platforms" entry point group.
 
 import os
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 PROFILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mac.json")
 

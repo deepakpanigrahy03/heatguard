@@ -111,6 +111,24 @@ def prepare(readings, settings, facts):
             "points": sorted({r.group for r in chips if r.group}), "groups": ordered}
 
 
+MAX_LISTED = 8  # longer lists (e.g. 24 Mac die probes) are summarised
+
+
+def points_text(points):
+    # type: (List[str]) -> str
+    """The physical points, or the first and last with a count when there are many."""
+    if len(points) <= MAX_LISTED:
+        return ", ".join(points)
+    return "%s ... %s" % (", ".join(points[:3]), points[-1])
+
+
+def top_peaks(peaks):
+    # type: (Dict[str, float]) -> List[str]
+    """Points to show in the peak line: all, or the hottest few when there are many."""
+    names = sorted(peaks)
+    return names if len(names) <= MAX_LISTED else sorted(peaks, key=lambda g: -peaks[g])[:5]
+
+
 def file_read(r):
     # type: (Reading) -> str
     """The file a sensor is read from, without the /sys/class/ prefix."""
@@ -146,10 +164,10 @@ def render(readings, settings, gpu, facts, now_text, extras=None, peaks=None):
             "-" if getattr(gpu, "clock_mhz", None) is None else "%.0f" % gpu.clock_mhz)
     points = m["points"]
     lines += [head, "%d chip sensors cover %d physical points (%s); copies of one point count once."
-              % (len(chips), len(points), ", ".join(points)), ""]
+              % (len(chips), len(points), points_text(points)), ""]
     fmt = "  %-19s %-30s %-44s %7s  %-11s %s"
     if peaks:
-        lines += ["peak since start: " + "  ".join("%s %.1f" % (g, peaks[g]) for g in sorted(peaks)), ""]
+        lines += ["peak since start: " + "  ".join("%s %.1f" % (g, peaks[g]) for g in top_peaks(peaks)), ""]
     for title, rows in m["groups"]:
         lines += [title, fmt % ("sensor", "machine name (file read)", "meaning", "temp C", "limit C", "role")]
         for r in rows:  # each physical point first, its copies (kernel, spark_hwmon) underneath it

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heatguard-x86"
-version = "0.3.1"
+version = "0.3.2"
 description = "Intel x86 platform for heatguard (Linux, coretemp): laptops and desktops"
 readme = "README.md"
 license = "MIT"
@@ -13,7 +13,7 @@ authors = [
   {name = "Deepak Panigrahy", email = "deepakp@tamu.edu"},
   {name = "Sirisha Kota"},
 ]
-dependencies = ["heatguard>=0.3.1"]
+dependencies = ["heatguard>=0.3.2"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Operating System :: POSIX :: Linux",

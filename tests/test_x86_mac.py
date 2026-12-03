@@ -207,3 +207,17 @@ def test_mac_refuses_without_die_temperatures():
 def test_sensor_names():
     from heatguard.macos import sensor_name
     assert sensor_name("PMU2 tdie10") == "pmu2.tdie10" and sensor_name("NAND CH0 temp") == "nand.ch0_temp"
+
+
+def test_long_point_lists_are_summarised():
+    from heatguard.show import points_text, top_peaks
+    pts = ["pmu.tdie%d" % i for i in range(1, 25)]
+    assert points_text(pts) == "pmu.tdie1, pmu.tdie2, pmu.tdie3 ... pmu.tdie24"
+    assert points_text(pts[:4]) == "pmu.tdie1, pmu.tdie2, pmu.tdie3, pmu.tdie4"
+    peaks = {p: float(i) for i, p in enumerate(pts)}
+    assert top_peaks(peaks) == ["pmu.tdie24", "pmu.tdie23", "pmu.tdie22", "pmu.tdie21", "pmu.tdie20"]
+
+
+def test_mac_idle_limit_allows_a_mac_at_rest(tmp_path):
+    s = load_settings(overrides=['profile_path="%s"' % MAC, 'state_dir="%s"' % tmp_path, 'run_dir="%s"' % tmp_path])
+    assert s["idle_util_max_pct"] == 25.0  # Mac mini M4 at rest: 11-15 %

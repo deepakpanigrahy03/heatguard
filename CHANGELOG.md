@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2 (2026-12-02)
+
+- Mac: the idle check allows 25 % CPU (a Mac mini M4 at rest runs 11-15 %; 10 % failed at random).
+- `status`, `resume` and `cancel` recognise the machine, like the other commands.
+- `show`: long lists (24 Mac die probes) are summarised in the header; the peak line shows the hottest five.
+- `docs/PLATFORMS.md`: install, use and coverage for GB10, Intel x86 and Mac in one page; README and user guide point to it.
+- Test matrix: the ThinkPad full cycle (3 stops, 2 verified idles and restarts, escalation pause) and the Mac results of Dec 2.
+
 ## 0.3.1 (2026-12-02)
 
 New

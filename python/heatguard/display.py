@@ -17,7 +17,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from heatguard.sensors import CHIP, COMPONENT, FRESH, GPU, Reading
-from heatguard.show import _value, file_read, limit_text, meaning, prepare, role
+from heatguard.show import _value, file_read, limit_text, meaning, points_text, prepare, role, top_peaks
 
 ACCENT = "#ff4d5e"  # the heatguard red
 CALM, NEAR, HOT = "green3", "gold1", ACCENT
@@ -100,7 +100,7 @@ def _header(m, gpu, now_text, clock_limit):
                 gtext += Text("THROTTLED (below %.0f MHz under load)" % clock_limit, style="bold " + HOT)
         grid.add_row("CPU" if gpu.source == "cpu" else "GPU", gtext)
     grid.add_row("covers", Text("%d chip sensors, %d physical points (%s); copies count once"
-                                % (len(m["chips"]), len(m["points"]), ", ".join(m["points"])), style="grey62"))
+                                % (len(m["chips"]), len(m["points"]), points_text(m["points"])), style="grey62"))
     title = Text.assemble(("heatguard ", "bold " + ACCENT), ("show", "bold"))
     subtitle = Text("%s (%s) on %s   %s" % (profile.get("platform", "no profile"),
                                             profile.get("validation_status", "-"), m["machine"], now_text),
@@ -230,8 +230,9 @@ def screen(readings, settings, gpu, facts, now_text, extras=None, peaks=None, co
     m = prepare(readings, settings, facts)
     parts = [_header(m, gpu, now_text, settings.get("clock_throttle_mhz"))]  # type: List[Any]
     if peaks:
-        line = Text("peak since start  ", style="grey62")
-        for g in sorted(peaks):
+        line = Text("peak since start  " if len(peaks) == len(top_peaks(peaks)) else "hottest peaks since start  ",
+                    style="grey62")
+        for g in top_peaks(peaks):
             line += Text("%s " % g, style="grey70") + Text("%.1f   " % peaks[g], style=heat_style(peaks[g], m["stop"]))
         parts.append(line)
     absent = m["profile"].get("extras", {}).get("absent_note") if not extras else None

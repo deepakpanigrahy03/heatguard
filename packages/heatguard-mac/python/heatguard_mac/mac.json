@@ -107,11 +107,11 @@
       "source": "design v1.3"
     },
     "idle_util_max_pct": {
-      "value": 10.0,
-      "provenance": "inferred",
-      "reason": "a desktop session keeps some background CPU use",
+      "value": 25.0,
+      "provenance": "measured",
+      "reason": "a Mac at rest runs 11-15 % CPU (macOS background work); 10 % made the idle check fail at random. 25 % is still far below a running workload (near 100 %)",
       "date": "2026-12-02",
-      "source": "design v1.3"
+      "source": "Mac mini M4, heatguard show and run, Dec 2"
     },
     "idle_hold_s": {
       "value": 10.0,

@@ -199,7 +199,8 @@ def _show_colour(settings, watch):
         console.print(frame())
         return EXIT_OK
     try:
-        with Live(frame(), console=console, auto_refresh=False, screen=True) as live:
+        # redraw in place in the normal screen (an alternate screen hid errors on macOS)
+        with Live(frame(), console=console, auto_refresh=False, screen=False, transient=False) as live:
             while True:
                 time.sleep(watch)
                 live.update(frame(), refresh=True)
@@ -258,7 +259,7 @@ def main(argv=None):
         logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen, from the very start
     overrides = list(args.set)
     named = any(o.startswith(("platform=", "sensor_source=")) for o in overrides)
-    if args.cmd in ("show", "probe", "record") and not args.settings and not named:
+    if args.cmd in ("show", "probe", "record", "run", "baseline") and not args.settings and not named:
         overrides.insert(0, 'platform="auto"')  # reading needs no settings: recognise the machine
     try:
         settings = load_settings(args.settings, overrides=overrides)

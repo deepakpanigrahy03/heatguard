@@ -255,7 +255,7 @@
     "device": "spbm",
     "note": "spark_hwmon kernel module: power rails, energy counters and status, when installed",
     "status": {
-      "prochot": "PROCHOT: the chip is being throttled (0 = normal). The module documents it as thermal throttle status; it was also seen on at 70.7 C under a high power draw, so the cause may be heat or a power limit",
+      "prochot": "PROCHOT firmware flag (0 or 1). On the GN100 it reads 1 even at idle (50 C, 3 % GPU), so on its own it is not a sign of throttling",
       "pl_level": "active power-limit level",
       "tj_max_c": "rise above ambient, raw (decidegrees per the module documentation)"
     },

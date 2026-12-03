@@ -14,10 +14,10 @@ DEVICE_MEANINGS = [
     ("nvme", "SSD"), ("drivetemp", "disk drive"), ("mlx5", "network port (ConnectX)"),
     ("mt79", "Wi-Fi chip"), ("iwlwifi", "Wi-Fi chip"), ("coretemp", "CPU core sensor"),
     ("k10temp", "CPU sensor (AMD)"), ("amdgpu", "GPU (AMD)"), ("acpitz", "kernel"),
-    ("spbm", "spark_hwmon"), ("acpi_fan", "fan"),
+    ("spbm", "spark_hwmon"), ("acpi_fan", "fan"), ("thinkpad", "ThinkPad embedded controller"),
 ]
 CHANNEL_MEANINGS = {"composite": "whole-drive temperature", "sensor_1": "sensor 1",
-                    "sensor_2": "sensor 2", "asic": "chip"}
+                    "sensor_2": "sensor 2", "asic": "chip", "cpu": "CPU", "gpu": "graphics"}
 
 
 def device_meaning(device):
@@ -42,6 +42,8 @@ def meaning(r, labels_by_group, profile):
         return "  copy of %s, read by the %s" % (r.group, device_meaning((r.raw or {}).get("device")))
     if extra:
         return extra
+    if r.kind == COMPONENT and r.label:  # a source that names its own sensors (macOS)
+        return r.label
     ch = CHANNEL_MEANINGS.get((raw.get("label") or "").lower(), "")
     return "%s%s" % (device_meaning(raw.get("device")), ": " + ch if ch else "")
 
@@ -80,7 +82,7 @@ def _extras_lines(extras, profile):
     lines = ["POWER AND STATUS (%s)" % spec.get("note", extras.get("device"))]
     for name, text in (spec.get("status") or {}).items():
         value = status.get(name)
-        flag = "   <-- active" if name == "prochot" and value else ""
+        flag = ""  # PROCHOT is a firmware flag (1 even at idle on the GN100): listed, never flagged
         lines.append("  %-12s %-6s %s%s" % (name, "-" if value is None else value, text, flag))
     meanings = spec.get("power_meanings") or {}
     for label in sorted(power, key=lambda x: -(power[x] or 0)):
@@ -104,7 +106,8 @@ def prepare(readings, settings, facts):
     return {"profile": settings.get("_profile") or {}, "labels": labels, "chips": chips,
             "stop_devices": settings.get("component_stop_devices") or [],
             "hottest": max(chips, key=lambda r: r.temp_c) if chips else None, "stop": settings.get("stop_c"),
-            "machine": facts.get("dmi_product") or facts.get("gpu_name") or "this machine",
+            "machine": facts.get("dmi_product") or (facts.get("gpu_name") if facts.get("gpu_name") != "CPU" else None)
+            or "this machine",
             "points": sorted({r.group for r in chips if r.group}), "groups": ordered}
 
 
@@ -117,6 +120,8 @@ def file_read(r):
 def limit_text(r):
     # type: (Reading) -> str
     """A component's own limit and where it comes from (max or crit), or '-'."""
+    if r.limit_c is not None and (r.raw or {}).get("unit") == "level":
+        return "%d %s" % (r.limit_c, {0: "nominal", 1: "fair", 2: "serious", 3: "critical"}.get(int(r.limit_c), ""))
     return "-" if r.limit_c is None else "%.2f %s" % (r.limit_c, (r.raw or {}).get("limit_source") or "")
 
 
@@ -130,12 +135,12 @@ def render(readings, settings, gpu, facts, now_text, extras=None, peaks=None):
                                                       profile.get("validation_status", "-"), machine, now_text)]
     head = "hottest: no valid chip sensor"
     if hottest:
-        head = "hottest: %s %.1f C, %s" % (hottest.sensor, hottest.temp_c,
-                                            hottest.label or labels.get(hottest.group, ""))
+        what = hottest.label or labels.get(hottest.group) or meaning(hottest, labels, profile)
+        head = "hottest: %s %.1f C%s" % (hottest.sensor, hottest.temp_c, ", " + what if what else "")
     if hottest and stop:
         head += "    stop level %.1f C (%.1f C headroom)" % (stop, stop - hottest.temp_c)
     if gpu is not None:
-        head += "    GPU %s W, utilisation %s %%, clock %s MHz" % (
+        head += "    %s %s W, utilisation %s %%, clock %s MHz" % ("CPU" if gpu.source == "cpu" else "GPU",
             "-" if gpu.power_w is None else "%.1f" % gpu.power_w,
             "-" if gpu.util_pct is None else "%.0f" % gpu.util_pct,
             "-" if getattr(gpu, "clock_mhz", None) is None else "%.0f" % gpu.clock_mhz)

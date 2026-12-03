@@ -77,9 +77,9 @@ def _header(m, gpu, now_text, clock_limit):
     grid.add_column(style="grey62", justify="right")
     grid.add_column()
     if hottest is not None:
-        name = hottest.label or m["labels"].get(hottest.group, "")
+        name = hottest.label or m["labels"].get(hottest.group) or meaning(hottest, m["labels"], profile)
         line = Text("%.1f C   " % hottest.temp_c, style=heat_style(hottest.temp_c, stop))
-        line += Text("%s, %s" % (hottest.sensor, name), style="grey70")
+        line += Text(hottest.sensor + (", " + name if name else ""), style="grey70")
         grid.add_row("hottest", line)
         if stop:
             bar = _bar(hottest.temp_c, stop, 32, heat_style(hottest.temp_c, stop)) + Text("  ")
@@ -98,7 +98,7 @@ def _header(m, gpu, now_text, clock_limit):
             gtext += Text("clock %.0f MHz  " % clock, style="bold " + HOT if low else "default")
             if low:
                 gtext += Text("THROTTLED (below %.0f MHz under load)" % clock_limit, style="bold " + HOT)
-        grid.add_row("GPU", gtext)
+        grid.add_row("CPU" if gpu.source == "cpu" else "GPU", gtext)
     grid.add_row("covers", Text("%d chip sensors, %d physical points (%s); copies count once"
                                 % (len(m["chips"]), len(m["points"]), ", ".join(m["points"])), style="grey62"))
     title = Text.assemble(("heatguard ", "bold " + ACCENT), ("show", "bold"))
@@ -191,16 +191,14 @@ def _power_panel(extras, profile, compact=False):
     status, power = extras.get("status") or {}, extras.get("power_w") or {}
     badges = Text()
     prochot = status.get("prochot")
-    if prochot:
-        badges += Text(" PROCHOT ACTIVE ", style="bold white on " + HOT) + Text("  ")
-        badges += Text("the chip is being throttled (heat or power limit)     ", style=HOT)
-    elif prochot is not None:
-        badges += Text(" PROCHOT 0 ", style="bold black on " + CALM) + Text("  ") + Text("normal     ", style="grey62")
+    if prochot is not None:  # a firmware flag: on the GN100 it is 1 even at idle, so never shown as an alarm
+        badges += Text(" PROCHOT %s " % prochot, style="bold grey85 on grey30") + Text("  ")
+        badges += Text("firmware flag; not a throttle sign by itself     ", style="grey62")
     for name in ("pl_level", "tj_max_c"):
         if status.get(name) is not None:
             badges += Text("%s %s   " % (name, status[name]), style="grey70")
     if compact:
-        border = HOT if prochot else "grey35"
+        border = "grey35"
         return Panel(Group(badges, _rails_compact(power, spec.get("power_meanings") or {})),
                      title=Text("POWER AND STATUS", style="bold"), title_align="left", border_style=border,
                      padding=(0, 1))
@@ -214,7 +212,7 @@ def _power_panel(extras, profile, compact=False):
         w = power[label]
         rails.add_row(label, "-" if w is None else "%.1f" % w, _bar(w or 0.0, top, 20, "dodger_blue1"),
                       meanings.get(label, ""))
-    border = HOT if prochot else "grey35"
+    border = "grey35"
     return Panel(Group(badges, rails), title=Text("POWER AND STATUS", style="bold"), title_align="left",
                  subtitle=Text(spec.get("note", extras.get("device", "")), style="grey50"), subtitle_align="right",
                  border_style=border, padding=(0, 1))

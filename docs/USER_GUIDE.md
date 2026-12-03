@@ -102,7 +102,9 @@ The first event of every run, `sensors_guarded`, lists for that machine: the sen
 
 **Intel x86.** The CPU package and each core decide; the stop level is the CPU's own published critical limit minus 10 C (shown with its source in `heatguard probe`), so it fits each CPU. The SSD stops the batch at its own warning limit. Channels that read 0 C or below absolute zero are ignored. With no NVIDIA card, "the workload stopped" is checked from CPU utilisation, plus CPU package power from Intel's energy counter (RAPL) when it is readable; on most kernels that counter is readable by root only, and then utilisation alone decides (the note says so).
 
-**Mac.** Apple publishes no chip temperatures, only a thermal pressure level for the whole machine: 0 nominal, 1 fair, 2 serious, 3 critical. heatguard reads it once a second without root, stops at 2 (serious), and starts or resumes after 0 (nominal) has held. `show` lists the level instead of degrees.
+**Mac.** heatguard reads the chip's temperature probes through Apple's sensor interface (IOHIDEventSystemClient), without root and without any helper to install: on a Mac mini M4, 24 die probes (`pmu.tdie*`, `pmu2.tdie*`) decide, the other on-chip probes (`tdev`) and the built-in SSD (`nand`) are recorded, and the two fixed calibration values (`tcal`) are ignored. Apple publishes no chip limit, so the stop level, 95 C, is marked inferred. macOS's thermal pressure level (0 nominal, 1 fair, 2 serious, 3 critical) is read too, and "serious" also stops the batch.
+
+`heatguard run`, `show`, `probe`, `record` and `baseline` recognise the machine by themselves; no settings file is needed to start.
 
 ## 2b. Write your own settings file
 heatguard has **no built-in temperatures**. You must give them; without them it refuses to start. This is on purpose: a safety tool should never run on numbers nobody chose.

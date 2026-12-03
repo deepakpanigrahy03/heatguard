@@ -46,7 +46,7 @@ def build_verifier(s, power):
     engine = None
     if s["engine_check_url"]:
         engine = EngineCheck(s["engine_check_url"], s["engine_check_metrics"], s["engine_check_timeout_s"])
-    if s["idle_power_w"] is None and s["start_mode"] == "fixed":
+    if s["idle_power_w"] is None and s["start_mode"] == "fixed" and s["idle_power_source"] != "cpu":
         logger.warning("no idle_power_w and no floor measurement: stops will pause (idle cannot be verified)")
     return HardwareIdleVerifier(power, s["idle_power_w"], s["idle_power_band_w"], s["idle_util_max_pct"],
                                 s["idle_hold_s"], s["idle_timeout_s"], engine,

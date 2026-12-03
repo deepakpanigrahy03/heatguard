@@ -127,7 +127,7 @@ def test_show_power_status_section_and_peaks(tmp_path):
     readings = src.read()
     settings = {"_profile": profile, "stop_c": 92.0, "component_stop_devices": ["nvme"]}
     text = render(readings, settings, _gpu(2400.0, 96.0, 50.4), {}, "now", src.extras_last, {"zone0": 79.7})
-    assert "POWER AND STATUS" in text and "<-- active" in text
+    assert "POWER AND STATUS" in text and "PROCHOT firmware flag" in text and "<-- active" not in text
     assert "DC input (the power brick)" in text and "clock 2400 MHz" in text
     assert "peak since start: zone0 79.7" in text
     assert "65261" not in text  # placeholder limit never shown as a limit

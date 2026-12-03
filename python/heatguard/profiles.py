@@ -69,7 +69,15 @@ def machine_facts(gpu_name):
     import platform as pf
     devices = sorted({(h.device or "") for h in read_hwmon("/sys/class/hwmon")}) if sys.platform.startswith(
         "linux") else []
-    return {"gpu_name": gpu_name, "dmi_product": read_text(DMI_PRODUCT),
+    product = read_text(DMI_PRODUCT)
+    if sys.platform == "darwin" and not product:  # e.g. "Mac16,10" (Mac mini M4)
+        try:
+            import subprocess
+            product = subprocess.run(["sysctl", "-n", "hw.model"], capture_output=True, text=True,
+                                     timeout=5).stdout.strip() or None
+        except (OSError, subprocess.SubprocessError):
+            product = None
+    return {"gpu_name": gpu_name, "dmi_product": product,
             "device_tree_model": read_text(DEVICE_TREE_MODEL), "os": sys.platform, "arch": pf.machine(),
             "hwmon_devices": devices}
 

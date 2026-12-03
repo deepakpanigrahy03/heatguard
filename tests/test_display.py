@@ -33,7 +33,7 @@ def _text(tmp_path, clock=1200.0, spbm=True):
 def test_colour_screen_content(tmp_path):
     text = _text(tmp_path)
     assert "heatguard show" in text and "15.3 C headroom to the stop level 92.0 C" in text
-    assert "PROCHOT ACTIVE" in text and "THROTTLED (below 1400 MHz under load)" in text
+    assert "PROCHOT 1" in text and "firmware flag" in text and "THROTTLED (below 1400 MHz under load)" in text
     assert "DC input (the power brick)" in text and "peak since start" in text
     assert "● decides (copy)" in text and "■ stops batch at its limit" in text
     assert text.index("zone6") < text.index("spbm.dla")  # ignored sensors last
@@ -43,7 +43,7 @@ def test_colour_screen_content(tmp_path):
 def test_no_power_panel_without_spark_hwmon_and_no_throttle_at_full_clock(tmp_path):
     text = _text(tmp_path, clock=2400.0, spbm=False)
     assert "not available on this machine: the spark_hwmon kernel module" in text  # auto-detected, said plainly
-    assert "PROCHOT ACTIVE" not in text and "THROTTLED" not in text
+    assert "PROCHOT 1" not in text and "THROTTLED" not in text
 
 
 def test_heat_colours():

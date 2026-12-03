@@ -113,6 +113,10 @@ def test_x86_settings_load_and_show(tmp_path):
     src = ProfileSensorSource(s["_profile"], thermal, hw)
     text = render(src.read(), s, None, {"dmi_product": "20TDCTO1WW"}, "now", src.extras_last)
     assert "x86-intel (provisional)" in text and "CPU package (hottest point of the CPU)" in text
+    assert "hottest: coretemp.core_2 38.0 C, CPU core 2" in text  # a description, no stray comma
+    assert "ThinkPad embedded controller: CPU" in text
+    text = render(src.read(), s, GpuSample("CPU", None, 1.2, 0.0, 0.0, "cpu"), {}, "now", {})
+    assert "CPU 1.2 W" in text and "GPU 1.2 W" not in text
 
 
 def test_cpu_reader_utilisation_and_rapl_power(tmp_path, monkeypatch):
@@ -162,18 +166,44 @@ def test_cpu_idle_check_uses_utilisation_when_power_is_unknown():
     assert not r.verified and "CPU utilisation 60 % above 10 %" in r.note
 
 
-def test_mac_pressure_source_and_profile(tmp_path):
+# The Mac mini M4 as read on Dec 2 (40 sensors through IOHIDEventSystemClient), a selection
+MAC_READ = {"NAND CH0 temp": 45.0, "PMU tcal": 51.82, "PMU tdev1": 51.94, "PMU tdie1": 58.12, "PMU tdie8": 59.32,
+            "PMU tdie10": 55.32, "PMU2 tcal": 51.82, "PMU2 tdev2": 42.45, "PMU2 tdie1": 51.0, "PMU2 tdie10": 49.64}
+
+
+def test_mac_die_sensors_and_pressure(tmp_path):
     level = {"v": 0}
-    src = MacPressureSource(load_profile(MAC), reader=lambda: level["v"])
-    r = src.read()[0]
-    assert r.sensor == "macos.thermal_pressure" and r.temp_c == 0.0 and r.raw["name"] == "nominal"
-    level["v"] = 2
-    src.read()
-    assert src.hottest().temp_c == 2.0 and src.missing_expected() == []
-    level["v"] = None
-    assert src.read()[0].quality == "failed" and src.missing_expected()
+    src = MacPressureSource(load_profile(MAC), reader=lambda: level["v"], dies=lambda: dict(MAC_READ))
+    r = {x.sensor: x for x in src.read()}
+    deciding = sorted(n for n, x in r.items() if x.kind == "chip" and x.quality == "fresh")
+    assert deciding == ["pmu.tdie1", "pmu.tdie10", "pmu.tdie8", "pmu2.tdie1", "pmu2.tdie10"]
+    assert src.hottest().sensor == "pmu.tdie8" and src.hottest().temp_c == 59.32
+    assert r["pmu.tcal"].quality == "invalid" and r["pmu2.tcal"].quality == "invalid"  # fixed constants
+    assert r["pmu.tdev1"].kind == "component" and r["nand.ch0_temp"].label == "built-in SSD (NAND)"
+    p = r["macos.thermal_pressure"]
+    assert p.kind == "component" and p.limit_c == 2.0 and p.temp_c == 0.0 and p.raw["device"] == "pressure"
+    assert src.missing_expected() == []
     s = load_settings(overrides=['profile_path="%s"' % MAC, 'state_dir="%s"' % tmp_path, 'run_dir="%s"' % tmp_path])
-    assert s["stop_c"] == 2.0 and s["resume_max_c"] == 0.0 and s["idle_power_source"] == "cpu"
+    assert s["stop_c"] == 95.0 and s["resume_max_c"] == 75.0 and s["component_stop_devices"] == ["pressure"]
+    from heatguard.policy import components_at_limit, hot_components
+    level["v"] = 1
+    assert not components_at_limit(src.read(), s["component_stop_devices"])
+    assert not hot_components(src.read(), s["component_margin_c"])  # fair: no warning
     level["v"] = 2
-    text = render(src.read(), s, None, {}, "now", {})
-    assert "2 serious" in text and "mac (provisional)" in text
+    assert components_at_limit(src.read(), s["component_stop_devices"])  # serious stops the batch
+    text = render(src.read(), s, GpuSample("CPU", None, None, 11.0, 0.0, "cpu"), {"dmi_product": "Mac16,10"},
+                  "now", {})
+    assert "2 serious" in text and "mac (provisional) on Mac16,10" in text and "CPU - W" in text
+    assert "decides" in text and "copy" not in text
+
+
+def test_mac_refuses_without_die_temperatures():
+    src = MacPressureSource(load_profile(MAC), reader=lambda: 0, dies=lambda: {})
+    assert src.missing_expected() == ["die temperatures (IOHIDEventSystemClient)"]
+    src = MacPressureSource(load_profile(MAC), reader=lambda: None, dies=lambda: dict(MAC_READ))
+    assert src.missing_expected() == ["macOS thermal pressure (NSProcessInfo)"]
+
+
+def test_sensor_names():
+    from heatguard.macos import sensor_name
+    assert sensor_name("PMU2 tdie10") == "pmu2.tdie10" and sensor_name("NAND CH0 temp") == "nand.ch0_temp"

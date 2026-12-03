@@ -149,13 +149,13 @@ Examples: [examples/acceptance.json](examples/acceptance.json) (a temperature in
 | `keeper_events.jsonl` | `state_dir` | what the keeper did |
 | `heartbeat.json` | `run_dir` (memory) | a counter and the time, rewritten every second |
 
-## 🧪 Platforms and status (0.3.0)
+## 🧪 Platforms and status (0.3.1)
 
 | platform | package | what decides a stop | stop level | proof that the workload stopped | tested on |
 |---|---|---|---|---|---|
 | NVIDIA GB10 | `heatguard-gb10` | 7 ACPI zones (+ kernel and spark_hwmon copies), SSD at its own limit | 92 C | GPU power and utilisation back to the loaded-idle level | DGX Spark: 15 real stops, light and heavy load; GN100: sensors, `show`, `record` |
-| Intel x86, Linux | `heatguard-x86` | CPU package and cores (coretemp, x86_pkg_temp), SSD at its own limit | the CPU's published limit minus 10 C (90 C at TjMax 100 C) | CPU utilisation, plus package power (RAPL) when readable | ThinkPad 20TD: sensor read; full stop, idle, cool, restart cycle on its sensor files |
-| macOS, Apple Silicon | `heatguard-mac` | macOS thermal pressure level (Apple publishes no chip temperatures) | level 2, "serious" | CPU utilisation | Mac mini M4: pressure read with powermetrics; reader logic tested |
+| Intel x86, Linux | `heatguard-x86` | CPU package and cores (coretemp, x86_pkg_temp), SSD at its own limit | the CPU's published limit minus 10 C (90 C at TjMax 100 C) | CPU utilisation, plus package power (RAPL) when readable | ThinkPad 20TD: recognised, stop 90 C from its 100 C limit, crash tests in systemd_scope; full cycle on its sensor files |
+| macOS, Apple Silicon | `heatguard-mac` | the die temperature probes (24 on an M4, through IOHIDEventSystemClient, no root); the thermal pressure level stops at its own limit | 95 C (inferred: Apple publishes no limit), or pressure "serious" | CPU utilisation | Mac mini M4: 40 sensors and the pressure level read on the machine |
 | anything else on Linux | core only | none: records, never protects | | | |
 
 All profiles are **provisional**: protection needs `allow_provisional: true` until a platform passes its validation gate. One open point for GB10: on a fast climb the stop fires 1.5 to 2.1 C above the stop level (two readings, one per second). AMD x86 (k10temp) is not covered yet.

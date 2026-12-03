@@ -1,6 +1,6 @@
 {
   "platform": "mac",
-  "description": "macOS on Apple Silicon: thermal pressure level (no public chip temperatures); tested on a Mac mini M4 (Mac16,10)",
+  "description": "macOS on Apple Silicon: die temperatures (IOHIDEventSystemClient) and the thermal pressure level; tested on a Mac mini M4 (Mac16,10)",
   "validation_status": "provisional",
   "identity": {
     "gpu_names": [],
@@ -20,21 +20,26 @@
     "missing_policy": "refuse",
     "hwmon": [],
     "valid_range_c": [
-      0.0,
-      3.0
+      1.0,
+      150.0
     ]
   },
   "components": {
     "ignore": []
   },
-  "channel_meanings": {},
+  "channel_meanings": {
+    "tdie": "die temperature (Apple PMU probe)",
+    "tdev": "on-chip probe (Apple PMU; undocumented)",
+    "nand": "built-in SSD (NAND)",
+    "tcal": "calibration constant (fixed, not live)"
+  },
   "values": {
     "stop_c": {
-      "value": 2.0,
-      "provenance": "published",
-      "reason": "stop at thermal pressure 'serious' (2): macOS is throttling hard",
+      "value": 95.0,
+      "provenance": "inferred",
+      "reason": "Apple publishes no die limit; 95 C leaves margin below the 100-105 C seen as Apple Silicon's throttle region. The pressure level 'serious' also stops (component rule)",
       "date": "2026-12-02",
-      "source": "Apple NSProcessInfo.ThermalState"
+      "source": "Mac mini M4 read Dec 2 (idle dies 49-59 C)"
     },
     "stop_hits": {
       "value": 2,
@@ -45,16 +50,16 @@
     },
     "start_mode": "fixed",
     "start_max_c": {
-      "value": 0.0,
+      "value": 75.0,
       "provenance": "inferred",
-      "reason": "start only at 'nominal' (0)",
+      "reason": "start only 20 C below the stop level",
       "date": "2026-12-02",
       "source": "design v1.3"
     },
     "resume_max_c": {
-      "value": 0.0,
+      "value": 75.0,
       "provenance": "inferred",
-      "reason": "resume only at 'nominal' (0)",
+      "reason": "resume only 20 C below the stop level",
       "date": "2026-12-02",
       "source": "design v1.3"
     },
@@ -122,13 +127,37 @@
       "date": "2026-12-02",
       "source": "design v1.2"
     },
-    "component_stop_devices": [],
+    "component_stop_devices": {
+      "value": [
+        "pressure"
+      ],
+      "provenance": "published",
+      "reason": "thermal pressure 'serious' (2) stops the batch: macOS is throttling hard",
+      "date": "2026-12-02",
+      "source": "Apple NSProcessInfo.ThermalState"
+    },
     "restart_ceiling": {
       "value": 200,
       "provenance": "operational",
       "reason": "at most 200 automatic restarts per session, as on GB10",
       "date": "2026-12-02",
       "source": "design v1.0"
+    },
+    "component_margin_c": {
+      "value": 0.5,
+      "provenance": "inferred",
+      "reason": "the pressure level warns at 'serious' only (levels are whole numbers)",
+      "date": "2026-12-02",
+      "source": "design v1.3"
+    },
+    "alias_tolerance_c": {
+      "value": 2.0,
+      "provenance": "inferred",
+      "reason": "not used: every probe is its own point",
+      "date": "2026-12-02",
+      "source": "design v1.2"
     }
-  }
+  },
+  "die_sensors": true,
+  "pressure_stop_level": 2
 }

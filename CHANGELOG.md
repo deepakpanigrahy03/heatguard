@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1 (2026-12-02)
+
+New
+- Mac: die temperatures in degrees through IOHIDEventSystemClient (ctypes; no root, no helper to compile). The die probes decide; other on-chip probes and the SSD are recorded; calibration constants (tcal) are ignored. Stop at 95 C (inferred: Apple publishes no limit) or at pressure "serious" (the pressure level is a component with its own limit, 2). Machine name from `hw.model` (e.g. Mac16,10). Built from a Mac mini M4 read of 40 sensors.
+- `heatguard run` and `baseline` recognise the machine by themselves, like `show`, `probe` and `record`.
+
+Changed
+- PROCHOT is shown as a neutral firmware flag, never as an alarm: on the GN100 it reads 1 even at idle.
+- `show` says CPU, not GPU, when the power figure is the CPU's (x86 without NVIDIA, Mac); the header names what the hottest sensor is (no stray comma); ThinkPad embedded-controller channels have meanings.
+
+Fixed
+- The colour `show --watch` closed at once on macOS: it now redraws in the normal screen, where any error stays visible.
+- No false warning "stops will pause" on machines that check idle from the CPU.
+
 ## 0.3.0 (2026-12-02)
 
 New platforms

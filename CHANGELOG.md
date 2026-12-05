@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3 (2026-12-04)
+
+For readers of heatguard's files (A-LEMS `alems validate thermal`, `docs/INTERFACE.md`; format stays 1):
+- The first event of every session (`watchdog_started`, `record_started`) names `heatguard_version` and `platform`, so the version is known even when a crash or power cut leaves no summary.
+- The summary names `platform` and the throttle rule in force (`clock_throttle_mhz`, `clock_check_util_pct`).
+- `docs/INTERFACE.md`: where the levels in force live (the run's files, not the platform profile) and which field is the contract version (`format`) and which the program version (`heatguard_version`).
+
 ## 0.3.2 (2026-12-02)
 
 - Mac: the idle check allows 25 % CPU (a Mac mini M4 at rest runs 11-15 %; 10 % failed at random).

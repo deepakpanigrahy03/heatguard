@@ -97,3 +97,29 @@ def test_compact_drops_nvidia_table_and_shows_its_temperature_in_the_header(tmp_
     text = out.getvalue()
     assert "RECORDED ONLY" not in text and "NVIDIA temp 66 C (recorded only)" in text
     assert "zone5, GPU" in text  # the hottest point, without nested brackets
+
+
+def test_first_event_names_version_and_platform_and_summary_names_clock_rule(tmp_path):
+    from heatguard import __version__
+    src, hw = _source(tmp_path)
+    settings = make_settings(tmp_path, clock_throttle_mhz=1400.0)
+    settings["_profile"] = {"platform": "gb10"}
+    rec = SignalRecorder(settings, src, FakeClock(), str(tmp_path / "rec"), "r9")
+    rec.run(duration_s=1)
+    first = json.loads(open(str(tmp_path / "rec" / "events.jsonl")).readline())
+    assert first["kind"] == "record_started" and first["heatguard_version"] == __version__
+    assert first["platform"] == "gb10"
+    summary = json.load(open(rec.csv.path.replace("samples_", "summary_").replace(".csv", ".json")))
+    assert summary["clock_throttle_mhz"] == 1400.0 and summary["clock_check_util_pct"] == 50.0
+    assert summary["platform"] == "gb10"
+
+
+def test_watchdog_started_names_version(tmp_path):
+    from heatguard import __version__
+    from heatguard.states import State
+    from conftest import Rig
+    rig = Rig(tmp_path)
+    rig.dog.start()
+    rig.until(State.RUNNING)
+    started = [e for e in rig.events() if e["kind"] == "watchdog_started"][0]
+    assert started["heatguard_version"] == __version__ and "platform" in started

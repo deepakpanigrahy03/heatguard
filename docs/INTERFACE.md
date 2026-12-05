@@ -1,6 +1,6 @@
 # heatguard file interface (format 1)
 
-Other programs, such as A-LEMS, learn what heatguard saw and did by **reading the files it writes**, not by importing it. heatguard guards a batch live; a reader judges stored runs afterwards. Files written by heatguard 0.2.6 or newer carry `"format": 1`. The format number goes up only when a field changes meaning or disappears; new fields can appear at any time, so readers should ignore keys they do not know.
+Other programs, such as A-LEMS, learn what heatguard saw and did by **reading the files it writes**, not by importing it. heatguard guards a batch live; a reader judges stored runs afterwards. Files written by heatguard 0.2.6 or newer carry `"format": 1`. The heatguard version that wrote them is in the first event of every session (`heatguard_version`, from 0.3.3) and in the summary; the summary is missing after a crash or power cut, the first event never is. Levels in force (`stop_c`, `start_level_c`, `floor`) are in the summary and the events, not in the platform profile: a run can override them, the start level is measured per session, and on x86 the stop level is read from each CPU. The format number goes up only when a field changes meaning or disappears; new fields can appear at any time, so readers should ignore keys they do not know.
 
 ## Where the files are
 
@@ -36,7 +36,7 @@ One JSON object per line. Lines are appended and flushed at once and never rewri
 
 | kind | when | extra fields |
 |---|---|---|
-| `watchdog_started` / `record_started` | start | command or out_dir; `record_started` also carries the guarded set (see `sensors_guarded`) |
+| `watchdog_started` / `record_started` | start | `heatguard_version`, `platform`; command or out_dir; `record_started` also carries the guarded set (see `sensors_guarded`) |
 | `sensors_guarded` | first watchdog read | `deciding` [sensor, group, label, value_c], `deciding_points`, `components` [sensor, value_c, limit_c, limit_source max/crit, action stop/record], `recorded_only` [sensor, why], `missing_expected_zones` |
 | `transition` | every state change | `from_state`, `to_state`, `reason`. States: WAIT_START, RUNNING, STOPPING, VERIFY_IDLE, COOLING, PAUSED_ALERT, CANCELLED, DONE |
 | `stop_rule` / `rate_rule` / `prochot_stop` / `component_limit` | what started a stop | the deciding `sensor`, `label`, `value_c`; levels |
@@ -70,7 +70,7 @@ One row per tick (`tick_s`, default 1 s). The header row is the authority on whi
 
 ## summary JSON
 
-Written when the watchdog or the recording ends: `peaks_c` per physical point, `hottest_peak_c`, `max_power_w` per rail, `max_gpu_power_w`, `prochot_ticks` (rows with PROCHOT on), `ticks`, `min_gpu_clock_under_load_mhz`, `stop_reasons`, `verified_idle`, `event_counts`, `final_state`, `heatguard_version`, `format`, plus, for a watchdog, `floor`, `start_level_c`, `stop_c`, `restart_count`, `kernel`, `gpu_name`.
+Written when the watchdog or the recording ends: `peaks_c` per physical point, `hottest_peak_c`, `max_power_w` per rail, `max_gpu_power_w`, `prochot_ticks` (rows with PROCHOT on), `ticks`, `min_gpu_clock_under_load_mhz`, `stop_reasons`, `verified_idle`, `event_counts`, `final_state`, `heatguard_version`, `platform`, `clock_throttle_mhz` and `clock_check_util_pct` (the throttle rule in force), `format`, plus, for a watchdog, `floor`, `start_level_c`, `stop_c`, `restart_count`, `kernel`, `gpu_name`.
 
 ## state.json (watchdog only)
 

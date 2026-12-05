@@ -54,7 +54,9 @@ class SignalRecorder(object):
             logger.warning("sensor read failed: %s", e)
             readings, hottest = [], None
         if self.ticks == 0:
+            from heatguard import __version__
             self.events.emit("record_started", out_dir=self.out_dir, tick_s=self.s["tick_s"],
+                             heatguard_version=__version__, platform=(self.s.get("_profile") or {}).get("platform"),
                              **guarded_summary(readings, self.s["component_stop_devices"], []))
         lost = hottest is None
         if lost != self.lost:
@@ -109,6 +111,9 @@ class SignalRecorder(object):
             mine = [e for e in (json.loads(x) for x in f) if e.get("watchdog_id") == self.id]
         self.summary.write(path, {"record_id": self.id, "watchdog_id": self.id, "session_id": self.session_id,
                                   "final_state": STATE, "heatguard_version": __version__,
-                                  "gpu_name": gpu.name if gpu else None, "format": FORMAT}, mine)
+                                  "gpu_name": gpu.name if gpu else None, "format": FORMAT,
+                                  "platform": (self.s.get("_profile") or {}).get("platform"),
+                                  "clock_throttle_mhz": self.s["clock_throttle_mhz"],
+                                  "clock_check_util_pct": self.s["clock_check_util_pct"]}, mine)
         logger.info("recording ended: %d rows; summary %s", self.ticks, path)
         return path

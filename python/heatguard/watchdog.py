@@ -116,8 +116,10 @@ class Watchdog(object):
             self.session_id = previous.get("session_id") or self.session_id
         self.events = EventLog(self.paths["events"], self.id, self.session_id, self.clock)
         self.signals = SignalTracker(self.events, self.s)
+        from heatguard import __version__
         self.events.emit("watchdog_started", pid=os.getpid(), command=self.command,
-                         supervision=self.launcher.supervision, test_mode=bool(self.s["test_mode"]))
+                         supervision=self.launcher.supervision, test_mode=bool(self.s["test_mode"]),
+                         heatguard_version=__version__, platform=(self.s.get("_profile") or {}).get("platform"))
         if stale:
             logger.warning("stale lock from a watchdog that did not exit cleanly: %s", stale)
             self.events.emit("stale_lock", previous_holder=stale)
@@ -547,7 +549,10 @@ class Watchdog(object):
         header = {"watchdog_id": self.id, "session_id": self.session_id, "final_state": self.state.value,
                   "heatguard_version": __version__, "kernel": pf.release(), "gpu_name": gpu.name if gpu else None,
                   "floor": self.floor, "start_level_c": self.start_level, "stop_c": self.s["stop_c"],
-                  "restart_count": self.restart_count, "format": FORMAT}
+                  "restart_count": self.restart_count, "format": FORMAT,
+                  "platform": (self.s.get("_profile") or {}).get("platform"),
+                  "clock_throttle_mhz": self.s["clock_throttle_mhz"],
+                  "clock_check_util_pct": self.s["clock_check_util_pct"]}
         path = self.recorder.path.replace("samples_", "summary_").replace(".csv", ".json")
         self.summary.write(path, header, mine)
         logger.info("session summary: %s", path)

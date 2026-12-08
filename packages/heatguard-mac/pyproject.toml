@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heatguard-mac"
-version = "0.3.3"
+version = "0.4.0.dev1"
 description = "macOS platform for heatguard: thermal pressure on Apple Silicon"
 readme = "README.md"
 license = "MIT"

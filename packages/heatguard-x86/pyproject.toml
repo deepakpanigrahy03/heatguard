@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heatguard-x86"
-version = "0.3.3"
+version = "0.4.0.dev1"
 description = "Intel x86 platform for heatguard (Linux, coretemp): laptops and desktops"
 readme = "README.md"
 license = "MIT"

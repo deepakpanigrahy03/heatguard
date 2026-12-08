@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Example launchd user agent for the heatguard watchdog on macOS.
+
+  The watchdog runs for the whole campaign and stays up between workloads. launchd restarts
+  it if it crashes (KeepAlive); on restart it finds the previous state, stops any surviving
+  workload and waits in PAUSED_ALERT (it never resumes work by itself after a crash).
+  AbandonProcessGroup is false, so when the watchdog exits launchd also ends the processes
+  left in its process group: a workload must not continue unmonitored. This containment must
+  be verified on each machine before any protection claim.
+
+  Install (example):
+    mv heatguard.launchd.plist ~/Library/LaunchAgents/org.heatguard.watchdog.plist
+    edit ProgramArguments and WorkingDirectory to match your machine
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.heatguard.watchdog.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.heatguard.watchdog</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/USERNAME/heatguard/.venv/bin/heatguard</string>
+    <string>run</string>
+    <string>--settings</string>
+    <string>/Users/USERNAME/heatguard/examples/mac_settings.json</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/USERNAME/heatguard</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>AbandonProcessGroup</key><false/>
+  <key>ExitTimeOut</key><integer>60</integer>
+  <key>StandardOutPath</key><string>/Users/USERNAME/heatguard/state/launchd.out.log</string>
+  <key>StandardErrorPath</key><string>/Users/USERNAME/heatguard/state/launchd.err.log</string>
+</dict>
+</plist>

@@ -100,3 +100,23 @@ events = [json.loads(line) for line in open("events.jsonl")]
 throttled = [(e["wall_ns"], e["kind"]) for e in events if e["kind"] in ("prochot_active", "prochot_cleared")]
 rows = list(csv.DictReader(open("samples_<session>_<id>.csv")))
 ```
+
+## Runner command protocol (format 1)
+
+A supervising runner (for example a campaign runner) talks to a long-running watchdog
+through files in the watchdog's state folder. The watchdog never depends on the runner
+being alive.
+
+| File | Writer | Content |
+| --- | --- | --- |
+| `commands/<command_id>.json` | runner | `protocol`, `command_id`, `command_type` (supervise, stop, resume, reconcile, status), `campaign_run_id`, `session_id`, `args` |
+| `command_acks.jsonl` | watchdog | one line per first outcome: `command_id`, `command_type`, `outcome`, `detail`, `watchdog_id`, `watchdog_seq` |
+| `watchdog_status.json` | watchdog | `state`, `workload` (running, exited, stopped_thermal, stopped, paused_alert, none), `exit_code`, `start_conditions_met`, `hottest_c`, `reason`, `pid` |
+| `runner_heartbeat.json` | runner | `state`, `step_id`, `journal_seq`, `pid`, `counter` (changes on every write) |
+
+Rules: a command id is handled once; a repeated command returns the first outcome and does
+nothing again. The runner heartbeat is judged by change on the watchdog's monotonic clock
+(limit 60 s by default, configurable per machine profile). When it goes stale the watchdog
+stops the workload, verifies idle and enters PAUSED_ALERT; it never resumes because the
+heartbeat returns. The watchdog journal is authoritative for thermal decisions, workload
+stops, idle verification and recovery.

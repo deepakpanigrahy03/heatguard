@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 
 from heatguard.events import FORMAT, EventLog
 from heatguard.insight import Insight
+from heatguard.slowdown import SlowdownTracker
 from heatguard.policy import guarded_summary
 from heatguard.record import SamplesCsv, SessionSummary, flatten_extras
 from heatguard.signals import SignalTracker
@@ -35,6 +36,7 @@ class SignalRecorder(object):
         self.events = EventLog(os.path.join(out_dir, "events.jsonl"), self.id, self.session_id, clock)
         self.csv = SamplesCsv(out_dir, self.session_id, self.id)
         self.signals = SignalTracker(self.events, settings)
+        self.slowdown = SlowdownTracker(self.events)
         self.insight = Insight(settings, self.events, os.path.join(settings["run_dir"], "live_record.json"), "record")
         self.summary = SessionSummary()
         self.ticks, self.lost, self.stop_requested = 0, False, False
@@ -74,6 +76,7 @@ class SignalRecorder(object):
                 "restart_count": 0}
         self.summary.update(readings, gpu, extras, self.s["clock_check_util_pct"])
         self.csv.write(base, readings, gpu, flatten_extras(extras))
+        self.slowdown.update(wall, STATE, gpu)
         self.insight.update(wall, STATE, hottest, gpu, extras)
         self.ticks += 1
         self._log(decider)

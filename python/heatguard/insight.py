@@ -20,6 +20,7 @@ import os
 from typing import Any, Dict, Optional
 
 from heatguard.events import FORMAT
+from heatguard.gpu import active_reasons, slow_labels
 from heatguard.statefile import atomic_write_json
 
 FORECAST_KEYS = ("a_c", "r_gpu_c_per_w", "r_cpu_c_per_w", "tau_s", "horizon_s", "cpu_energy_counter")
@@ -49,6 +50,7 @@ class Insight(object):
         self.last_t = None  # type: Optional[float]
         self.last_alarm = None  # type: Optional[float]
         self.forecast_c = self.gpu_w = self.cpu_w = None  # type: Optional[float]
+        self.slowdown = None  # type: Optional[list]
 
     def update(self, wall, state, hottest, gpu, extras):
         # type: (float, str, Any, Any, Dict[str, Any]) -> None
@@ -66,6 +68,8 @@ class Insight(object):
         # type: (float, Any, Dict[str, Any]) -> None
         """GPU watts as read; CPU watts from the cumulative energy counter."""
         self.gpu_w = getattr(gpu, "power_w", None) if gpu is not None else None
+        mask = getattr(gpu, "reasons_mask", None) if gpu is not None else None
+        self.slowdown = None if mask is None else slow_labels(active_reasons(mask))
         self.cpu_w = None
         if self.forecast:
             e = (extras.get("energy_j") or {}).get(self.forecast["cpu_energy_counter"])
@@ -131,6 +135,7 @@ class Insight(object):
             "stop_c": self.s.get("stop_c"), "hard_ceiling_c": self.s.get("hard_ceiling_c"), "warn_c": self.warn_c,
             "near_stop": self.near, "forecast_c": self.forecast_c,
             "forecast_horizon_s": self.forecast["horizon_s"] if self.forecast else None,
+            "gpu_slowdown": self.slowdown,
             "gpu_w": None if self.gpu_w is None else round(self.gpu_w, 2),
             "cpu_w": None if self.cpu_w is None else round(self.cpu_w, 2),
         }, durable=False)

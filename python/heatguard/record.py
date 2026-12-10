@@ -11,7 +11,7 @@ import csv
 import os
 from typing import Any, Dict, List, Optional
 
-from heatguard.gpu import GpuSample
+from heatguard.gpu import SLOW_REASONS, GpuSample, active_reasons, slow_labels
 from heatguard.sensors import Reading
 
 FIXED = ["wall", "wall_ns", "mono", "state", "hottest_c", "hottest_sensor", "restart_count",
@@ -35,7 +35,8 @@ class SamplesCsv(object):
         sensor_cols = []
         for r in readings:
             sensor_cols += ["%s_c" % r.sensor, "%s_raw" % r.sensor]
-        self._columns = FIXED + ["gpu_clock_mhz"] + sensor_cols + sorted(extra)
+        self._columns = FIXED + ["gpu_clock_mhz", "gpu_slowdown"] + ["gpu_slow_%s_us" % r for r in SLOW_REASONS] \
+            + sensor_cols + sorted(extra)
         self._file = open(self.path, "a", newline="")
         self._writer = csv.DictWriter(self._file, fieldnames=self._columns, extrasaction="ignore")
         if self._file.tell() == 0:
@@ -54,6 +55,10 @@ class SamplesCsv(object):
         if gpu is not None:
             row.update(gpu_temp_c=gpu.temp_c, gpu_power_w=gpu.power_w, gpu_util_pct=gpu.util_pct,
                        gpu_source=gpu.source, gpu_clock_mhz=gpu.clock_mhz)
+            if gpu.reasons_mask is not None:
+                row["gpu_slowdown"] = "+".join(slow_labels(active_reasons(gpu.reasons_mask))) or "none"
+            for r, us in (gpu.slowdown_us or {}).items():
+                row["gpu_slow_%s_us" % r] = "" if us is None else int(us)
         for r in readings:
             value = (r.raw or {}).get("value_c", r.temp_c)
             row["%s_c" % r.sensor] = "" if value is None else round(value, 3)
@@ -92,6 +97,8 @@ class SessionSummary(object):
         self.prochot_ticks, self.ticks = 0, 0
         self.min_clock_under_load = None  # type: Optional[float]
         self.max_gpu_power_w = None  # type: Optional[float]
+        from heatguard.slowdown import CounterTotals
+        self.slowdown = CounterTotals()
 
     def update(self, readings, gpu, extras, util_min_pct):
         # type: (List[Reading], Optional[GpuSample], Dict[str, Any], float) -> None
@@ -105,6 +112,8 @@ class SessionSummary(object):
                 self.max_power_w[label] = max(self.max_power_w.get(label, w), w)
         if (extras.get("status") or {}).get("prochot"):
             self.prochot_ticks += 1
+        if gpu is not None:
+            self.slowdown.update(gpu.slowdown_us)
         if gpu is not None and gpu.power_w is not None:
             self.max_gpu_power_w = max(self.max_gpu_power_w or gpu.power_w, gpu.power_w)
         if gpu is not None and gpu.clock_mhz and gpu.util_pct is not None and gpu.util_pct >= util_min_pct:
@@ -124,7 +133,7 @@ class SessionSummary(object):
                     prochot_ticks=self.prochot_ticks, ticks=self.ticks,
                     min_gpu_clock_under_load_mhz=self.min_clock_under_load, stop_reasons=stops,
                     verified_idle=sum(1 for e in events if e["kind"] == "idle_result" and e.get("verified")),
-                    event_counts=kinds)
+                    event_counts=kinds, gpu_slowdown_s=self.slowdown.seconds())
         with open(path, "w") as f:
             json.dump(data, f, indent=1, sort_keys=True)
 

@@ -52,6 +52,8 @@ One JSON object per line. Lines are appended and flushed at once and never rewri
 | `alias_disagreement` / `alias_agreement_restored` | copies of one point disagree | `group`, `spread_c` |
 | `component_hot` / `component_cooled` | a component within the margin of its own limit | `sensor`, `value_c`, `limit_c` |
 | `prochot_active` / `prochot_cleared` | PROCHOT turns on or off (spark_hwmon) | `pl_level`, `tj_max_c`, deciding sensor |
+| `gpu_slowdown_started` / `gpu_slowdown_ended` | the GPU starts or stops running below its requested clock, by label (0.4.0.dev5) | `label`: `power` (power cap, power brake), `heat` (software or hardware thermal slowdown) or `other`; started: `reasons` (NVIDIA names), `state`, `gpu_temp_c`, `gpu_power_w`, `gpu_clock_mhz`; ended: `duration_s` |
+| `gpu_heat_slowdown_brief` | the GPU's own counters show a heat slowdown between two readings that both showed none (shorter than a reading) (0.4.0.dev5) | `heat_us`, `state`, `gpu_temp_c` |
 | `clock_throttled` / `clock_recovered` | GPU clock below `clock_throttle_mhz` under load | `clock_mhz`, `limit_mhz` |
 | `recovery_started`, `survivor_found`, `no_survivor`, `stale_lock`, `previous_boot`, `request_refused`, `launch_failed` | watchdog bookkeeping | see the names |
 | `record_stopped` | recording ends | `ticks` |
@@ -69,6 +71,8 @@ One row per tick (`tick_s`, default 1 s). The header row is the authority on whi
 | `hottest_c`, `hottest_sensor` | the deciding reading |
 | `restart_count` | automatic restarts so far |
 | `gpu_temp_c`, `gpu_power_w`, `gpu_util_pct`, `gpu_clock_mhz`, `gpu_source` | GPU from NVML or nvidia-smi |
+| `gpu_slowdown` | why the GPU runs below its requested clock now: `none`, or labels joined by `+` (`power`, `heat`, `other`); empty when the driver does not report it (0.4.0.dev5) |
+| `gpu_slow_<reason>_us` | the GPU's cumulative microseconds slowed per reason since the driver started (`sw_power_cap`, `sw_thermal_slowdown`, `hw_thermal_slowdown`, `hw_power_brake_slowdown`, `sync_boost`); the difference between two rows is the exact time slowed. With NVML these refresh every 5 s (from nvidia-smi) |
 | `<sensor>_c`, `<sensor>_raw` | each sensor in C (empty when not valid) and as read |
 | `power_<rail>_w`, `energy_<counter>_j`, `prochot`, `pl_level`, `tj_max_c` | only with spark_hwmon (GB10) |
 
@@ -78,7 +82,7 @@ Written when a run ends by itself (not on cancel): `ended_by` (`workload_done`, 
 
 ## live.json and heatguard.api (any program, from 0.4.0.dev4)
 
-While `heatguard run` or `heatguard record` runs, it rewrites a small JSON file on every reading, in the run folder (`run_dir`, memory-backed): `live.json` for `run`, `live_record.json` for `record`. Fields: `wall`, `state`, `hottest_c`, `hottest_sensor`, `stop_c`, `hard_ceiling_c`, `warn_c`, `near_stop` (true from the warning until re-armed), `forecast_c` and `forecast_horizon_s` (null without a fitted formula or CPU power), `gpu_w`, `cpu_w`, `role`, `pid`, `heatguard_version`, `format`. Each write is atomic, so a reader never sees half a file.
+While `heatguard run` or `heatguard record` runs, it rewrites a small JSON file on every reading, in the run folder (`run_dir`, memory-backed): `live.json` for `run`, `live_record.json` for `record`. Fields: `wall`, `state`, `hottest_c`, `hottest_sensor`, `stop_c`, `hard_ceiling_c`, `warn_c`, `near_stop` (true from the warning until re-armed), `gpu_slowdown` (labels active now, `[]` when none, null when not reported), `forecast_c` and `forecast_horizon_s` (null without a fitted formula or CPU power), `gpu_w`, `cpu_w`, `role`, `pid`, `heatguard_version`, `format`. Each write is atomic, so a reader never sees half a file.
 
 Any program can read it without importing heatguard, or use the Python interface, which only reads:
 
@@ -93,7 +97,7 @@ Command line: `heatguard live` (exit 0 fresh, 1 stale or absent), `heatguard wai
 
 ## summary JSON
 
-Written when the watchdog or the recording ends: `peaks_c` per physical point, `hottest_peak_c`, `max_power_w` per rail, `max_gpu_power_w`, `prochot_ticks` (rows with PROCHOT on), `ticks`, `min_gpu_clock_under_load_mhz`, `stop_reasons`, `verified_idle`, `event_counts`, `final_state`, `heatguard_version`, `platform`, `clock_throttle_mhz` and `clock_check_util_pct` (the throttle rule in force), `format`, plus, for a watchdog, `floor`, `start_level_c`, `stop_c`, `restart_count`, `kernel`, `gpu_name`.
+Written when the watchdog or the recording ends: `peaks_c` per physical point, `hottest_peak_c`, `max_power_w` per rail, `max_gpu_power_w`, `prochot_ticks` (rows with PROCHOT on), `ticks`, `min_gpu_clock_under_load_mhz`, `stop_reasons`, `verified_idle`, `event_counts`, `final_state`, `heatguard_version`, `platform`, `clock_throttle_mhz` and `clock_check_util_pct` (the throttle rule in force), `gpu_slowdown_s` (exact seconds the GPU slowed itself during the session, `by_reason` and `by_label` power / heat / other, from its own counters; null when the driver does not report them; 0.4.0.dev5), `format`, plus, for a watchdog, `floor`, `start_level_c`, `stop_c`, `restart_count`, `kernel`, `gpu_name`.
 
 ## state.json (watchdog only)
 

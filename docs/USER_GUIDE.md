@@ -141,6 +141,11 @@ From Python: `from heatguard import api`, then `api.live_status()`, `api.wait_un
 - **Power forecast, watch only** (GB10): power rises before temperature, so heatguard forecasts the hottest reading 20 s ahead from GPU and CPU power and writes `forecast_alarm` when it reaches the stop level early. It acts on nothing yet: about one climb in four past 92 C is too fast for any temperature-based warning, and the recorded alarms will show whether power sees those in time.
 - **Estimate before starting:** `heatguard estimate` uses the same fitted formula (GB10: 39.4 + 0.63 x GPU W + 1.79 x CPU W; 90 % of errors within 5 to 7 C, so the default margin is 6 C). It only answers; the caller decides.
 
+### When the GPU slows itself down (0.4.0.dev5)
+A GPU lowers its own clock when it reaches its power limit or gets too hot. The work keeps running, slower, and nothing in the experiment notices, but its time and energy change. heatguard records it on every reading, in `run` and in `record`, labelled `power`, `heat` or `other`: events `gpu_slowdown_started` / `gpu_slowdown_ended`, the `gpu_slowdown` column, and in the summary the exact seconds slowed per label (`gpu_slowdown_s`), from the GPU's own microsecond counters, so even a slowdown shorter than one reading counts. On the GN100 on Dec 10, the counters already showed 33.6 s of software and 2.2 s of hardware heat slowdown since the driver started, none of it recorded before. Needs an NVIDIA driver that reports clock event reasons (580 does); otherwise these fields stay empty.
+
+heatguard reads hwmon directly, so it needs no lm-sensors. On some x86 boards `sudo sensors-detect` loads extra drivers (for example a fan controller); heatguard then sees those sensors too.
+
 ### The stop rule (0.4.0)
 - **Hard ceiling** (`hard_ceiling_c`; GB10 95 C, x86 the CPU's limit minus 5 C, Mac 100 C): one reading at or above it stops the work at once.
 - **Held stop level** (`stop_c`, `stop_hits`): readings at or above the stop level for `(stop_hits - 1) x tick_s` seconds by the clock. A missing reading neither resets nor counts, so a gap can no longer hide heat; a reading below the level resets.

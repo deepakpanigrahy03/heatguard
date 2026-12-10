@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0.dev5 (2026-12-10): items 2 and 3, the GPU's own slowdowns, labelled
+
+- Every reading records why the GPU runs below its requested clock (NVIDIA clocks event reasons) and labels it `power`, `heat` or `other`: events `gpu_slowdown_started` / `gpu_slowdown_ended` (with duration), CSV columns `gpu_slowdown` and `gpu_slow_<reason>_us`, `gpu_slowdown` in live.json.
+- Exact seconds slowed per reason and label in the summary (`gpu_slowdown_s`), from the GPU's microsecond counters; a slowdown between two readings is still counted, and a heat slowdown shorter than a reading gets its own event (`gpu_heat_slowdown_brief`).
+- Older drivers without these fields: heatguard asks once, then reads the rest as before.
+
 ## 0.4.0.dev4 (2026-12-10): phase 2, a live watch any program can ask
 
 - `live.json` (run) and `live_record.json` (record), rewritten on every reading in the run folder; `heatguard live`; `heatguard.api` with `live_status()`, `wait_until_cool()` and `estimate()` as the stable Python interface for any program.

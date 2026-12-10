@@ -43,7 +43,7 @@ def test_every_live_state_can_pause_and_cancel():
 
 
 @pytest.mark.parametrize("a,b", [(State.PAUSED_ALERT, State.RUNNING), (State.COOLING, State.RUNNING),
-                                 (State.DONE, State.WAIT_START), (State.WAIT_START, State.DONE),
+                                 (State.DONE, State.WAIT_START), (State.CANCELLED, State.RUNNING),
                                  (State.STOPPING, State.RUNNING)])
 def test_illegal_transitions_refused(a, b):
     with pytest.raises(IllegalTransition):

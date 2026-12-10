@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0.dev13 (2026-12-10): two bugs found by the matrix check on the GN100
+
+- A command that finished before its systemd scope reported ready (12 ms on the GN100) was taken as a failed launch and the guard paused. It now counts as started, and its own exit code is handed back.
+- Return mode never waits for a person: anything that would pause (launch failed, escalation, recovery, idle not confirmed after a non-heat stop) ends the run with exit code 82 and `pause_reason` in `run_result.json`, so the caller holds instead of hanging.
+
 ## 0.4.0.dev12 (2026-12-10)
 
 - `validation/matrix_check.sh`: every feature that needs no model server, on one machine, in about 5 minutes (unit tests, crash tests, reading commands, record and report, check-traces, a real-sensor guarded run with live.json, every stop path with its exit code 77, 78, 80, 81, and the 0.25 s readings). Safe beside running work. Prints a RESULTS block for the test matrix.

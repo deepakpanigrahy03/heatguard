@@ -20,11 +20,11 @@ class State(str, Enum):
 # adds one rule on top: it never enters either while a workload is alive; it
 # stops the workload first (see Watchdog._enter).
 TRANSITIONS = {
-    State.WAIT_START: {State.RUNNING, State.PAUSED_ALERT, State.CANCELLED},
+    State.WAIT_START: {State.RUNNING, State.PAUSED_ALERT, State.CANCELLED, State.DONE},
     State.RUNNING: {State.STOPPING, State.DONE, State.PAUSED_ALERT, State.CANCELLED},
     State.STOPPING: {State.VERIFY_IDLE, State.PAUSED_ALERT, State.CANCELLED, State.DONE},
     State.VERIFY_IDLE: {State.COOLING, State.PAUSED_ALERT, State.CANCELLED, State.DONE},
-    State.COOLING: {State.WAIT_START, State.PAUSED_ALERT, State.CANCELLED},
+    State.COOLING: {State.WAIT_START, State.PAUSED_ALERT, State.CANCELLED, State.DONE},
     State.PAUSED_ALERT: {State.WAIT_START, State.CANCELLED},
     State.CANCELLED: set(),
     State.DONE: set(),

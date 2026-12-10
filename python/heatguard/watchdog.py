@@ -55,6 +55,7 @@ def file_paths(settings):
 # Why a run ended, and the exit code `heatguard run` returns for it (docs/INTERFACE.md).
 # A workload that ends by itself returns its own code; run_result.json is authoritative.
 EXIT_HEAT_STOP, EXIT_SENSOR_LOSS, EXIT_HEAT_STOP_UNVERIFIED, EXIT_MEMORY_LOW, EXIT_HARD_CEILING = 77, 78, 79, 80, 81
+EXIT_NEEDS_REVIEW = 82  # return mode: anything that would pause for a person ends the run instead
 HEAT_REASONS = ("over_temperature", "hard_ceiling", "rate_of_rise", "component_limit", "prochot")
 
 
@@ -255,7 +256,15 @@ class Watchdog(object):
 
     def _pause(self, reason):
         # type: (str) -> None
-        """Enter PAUSED_ALERT; only an operator or the recovery policy leaves it."""
+        """Enter PAUSED_ALERT; only an operator or the recovery policy leaves it.
+
+        In return mode nobody is there to resume: the run ends with exit 82 and the
+        reason, so the caller holds (fail closed) instead of waiting forever.
+        """
+        if self.s["after_heat_stop"] == "return" and self.state not in TERMINAL_STATES:
+            self.pause_reason = reason
+            self._end("needs_review", EXIT_NEEDS_REVIEW, pause_reason=reason, **self._decider())
+            return
         self.pause_reason = reason
         self._enter(State.PAUSED_ALERT, reason)
 

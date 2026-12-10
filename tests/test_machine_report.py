@@ -178,3 +178,33 @@ def test_hottest_now_works_without_a_run(tmp_path):
     s = make_settings(tmp_path, sensor_source_options={"temp_c": 61.237})
     now = api.hottest_now(s)
     assert now["hottest_c"] == 61.24 and now["sensor"] == "fake0"
+
+
+def test_return_mode_never_waits_for_a_person(tmp_path):
+    from heatguard.watchdog import EXIT_NEEDS_REVIEW
+    from heatguard.workload import LaunchError
+    rig = _rig(tmp_path, after_heat_stop="return", start_gate=False)
+
+    def refuse(command, run_index):
+        raise LaunchError("cannot start workload: test")
+    rig.launcher.launch = refuse
+    rig.dog.start()
+    rig.until(State.DONE, limit=10)
+    assert rig.dog.exit_code == EXIT_NEEDS_REVIEW and rig.dog.ended_by == "needs_review"
+    with open(rig.dog.paths["result"]) as f:
+        assert json.load(f)["pause_reason"] == "launch_failed"
+
+
+def test_a_command_that_ends_before_its_scope_is_ready_did_start():
+    from heatguard.workload import Launcher, WorkloadHandle
+
+    class Done(object):
+        def poll(self):
+            return 3
+    launcher = Launcher.__new__(Launcher)
+    launcher.s = {"scope_ready_timeout_s": 5.0, "keeper_poll_s": 0.01}
+    launcher._procs = {4242: Done()}
+    launcher._cgroup_of = staticmethod(lambda pid: None)
+    handle = WorkloadHandle(["sh"], 4242, 1, "systemd_scope", scope="heatguard-x-0.scope")
+    assert launcher._wait_cgroup(handle) is None   # not a launch failure
+    assert launcher.poll_exit(handle) == 3          # its own code is handed back next tick

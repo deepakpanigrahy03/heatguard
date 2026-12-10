@@ -173,13 +173,19 @@ class Launcher(object):
         return handle
 
     def _wait_cgroup(self, handle):
-        # type: (WorkloadHandle) -> str
-        """systemd-run moves itself into the scope before it runs the keeper; wait for that."""
+        # type: (WorkloadHandle) -> Optional[str]
+        """systemd-run moves itself into the scope before it runs the keeper; wait for that.
+
+        A command that has already finished (it can end within milliseconds) did start:
+        its exit code is collected on the next tick, so this is not a launch failure.
+        """
         deadline = time.monotonic() + self.s["scope_ready_timeout_s"]
         while time.monotonic() < deadline:
             path = self._cgroup_of(handle.leader_pid)
             if path and path.endswith("/" + handle.scope):
                 return path
+            if self.poll_exit(handle) is not None:
+                return None  # started and already finished
             time.sleep(self.s["keeper_poll_s"])
         self.kill(handle)
         raise LaunchError("workload did not appear in scope %s" % handle.scope)

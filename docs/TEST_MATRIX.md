@@ -74,3 +74,40 @@ and open an issue with the "Test report" template: paste the SUMMARY block and y
 | X5 | `heatguard record` beside a GPU batch | `heatguard record` | GN100 Dec 2, 09:35-14:14: 15,736 rows, peak 83.8 C, PROCHOT 1 throughout | — | ✅ (unit, CLI) |
 | X6 | Mac die temperatures in `show` | `heatguard show` | — | ✅ Dec 2: 24 die probes decide, 43-53 C at rest, on Mac16,10 | ✅ (unit) |
 
+
+## 0.4.0 (Dec 10, 2026): dev2 to dev7
+
+Machines: GN100 (Acer Veriton GN100, GB10), SPARK (DGX Spark, GB10), THINKPAD (ThinkPad 20TD, x86), MAC (Mac mini M4), DEV (Linux container, process_group_only).
+
+### Unit tests (`python -m pytest`)
+| version | GN100 | SPARK | THINKPAD | MAC | DEV |
+|---|---|---|---|---|---|
+| 0.4.0.dev3 | ✅ 168 passed, 1 skipped | ✅ 168 passed, 1 skipped | ✅ 168 passed, 1 skipped | ✅ 167 passed, 2 skipped (dev2 failed the boot-id test; fixed in dev3) | ✅ 169 passed |
+| 0.4.0.dev4 | ✅ 179 passed | ⬜ | ⬜ | ⬜ | ✅ 179 passed |
+| 0.4.0.dev5 | ✅ 187 passed | ⬜ | ⬜ | ⬜ | ✅ 186 passed, 1 skipped |
+| 0.4.0.dev6 | ✅ 199 passed | ⬜ | ⬜ | ⬜ | ✅ 198 passed, 1 skipped |
+| 0.4.0.dev7 | ✅ 201 passed | ⬜ | ⬜ | ⬜ | ✅ 200 passed, 1 skipped |
+
+Crash tests (`bash validation/acceptance.sh`): DEV ✅ a, a2, b, c, d, e on every version dev3 to dev7.
+
+### Features
+| # | feature | how tested | GN100 | SPARK | THINKPAD | MAC | DEV |
+|---|---|---|---|---|---|---|---|
+| R1 | hard ceiling; hold by the clock; every reading over the level logged | `heatguard check-traces` on 43 GN100 supervisor traces | ✅ 71 climbs past 92 C: 12 stops (3 s hold), all 4 readings of 95 C or more stopped (the rules used then: 0) | — | — | — | ✅ unit, same traces |
+| R2 | `check-traces`, clear message for a wrong path | command | ✅ | ⬜ | ⬜ | ⬜ | ✅ |
+| R3 | hand back with exit codes 77/78/79, the command's own code, `run_result.json`, `workload_output.log` | real run with a failing command; unit | ⬜ | ⬜ | ⬜ | ⬜ | ✅ failing command returned 3, output and last lines saved |
+| R4 | `wait-cool` | `heatguard wait-cool --max-c 99 --hold-s 3` | ✅ 3.1 s, exit 0 | ✅ 3.1 s, exit 0 | ✅ 3.2 s, exit 0 | ✅ 3.2 s, exit 0 | ✅ unit |
+| R5 | macOS boot id (`kern.bootsessionuuid`) | unit test on the Mac | — | — | — | ✅ | ✅ |
+| R6 | `live.json` written every reading | crash-test run | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
+| R7 | `estimate` with the fitted GB10 formula | `heatguard estimate --gpu-w 40 --cpu-w 12` | ✅ 86.03 C, not safe, exit 1 | ⬜ | — | — | ✅ |
+| R8 | GPU slowdown reasons and counters (driver 580.159.03) | `nvidia-smi` fields; `heatguard record` | ✅ counters read (0 s during a 15 s idle recording; 33.6 s SW and 2.2 s HW heat slowdown since driver start) | ⬜ | — | — | ✅ unit, from the GN100 answer |
+| R9 | session report, capabilities | `heatguard record --duration 20` | ✅ report written; fan "acpi_fan always reads 2"; lowest free memory 31.8 GB | ⬜ | ⬜ | ⬜ | ✅ |
+| R10 | `mem-check` refuses an oversized model | `heatguard mem-check --weights-gb 70` | ✅ refused (65 GB limit), exit 1 | ⬜ | — | — | ✅ unit |
+| R11 | `api.hottest_now()` between runs | Python call | ✅ 57.5 C, zone0 | ⬜ | ⬜ | ⬜ | ✅ unit |
+| R12 | readings every 0.25 s near the stop level; memory floor stop (exit 80); ceiling exit 81; CPU throttle counters; fans | unit tests | ⬜ real load | ⬜ | ⬜ fan, throttle | ⬜ | ✅ unit |
+
+### Evidence runs (`analysis/`)
+| run | data | result |
+|---|---|---|
+| `fit_heat_formula.py` | GN100 record trace, Dec 8 04:49 to Dec 10 12:10 (162,202 rows, 49 h) | hottest_c = 39.4 + 0.63 x GPU W + 1.79 x CPU-P W, warm-up 30 s; median error 1.8 C, 90 % within 5.7 C on held-out data; the current reading beats every look-ahead predictor on error |
+| `compare_alarms_traces.py` | 44 GN100 supervisor traces (199 running hours; 217 climbs past 90 C, 62 past 92 C), run on DEV and on GN100 with the same result | a 3 C margin warns of 74 % of climbs past 92 C at 1.9 false warnings per running hour; extending the trend does no better and warns falsely more often; about 1 climb in 4 is too fast for any temperature-only warning |

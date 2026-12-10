@@ -40,6 +40,17 @@ Small AI machines such as the NVIDIA GB10 systems (DGX Spark, Acer GN100) run lo
 | 12 | your own temperature source in about 20 lines | `sensor_source: module:Class`; [Developer guide](docs/DEVELOPER_GUIDE.md#4-write-a-sensor-source) |
 | 13 | use it from a platform: refuse work when nothing is watching | heartbeat file and event log |
 | 14 | crash tests on your own machine, no GPU work | `bash validation/acceptance.sh` |
+| 15 | stop at once at a hard ceiling (GB10 95 C); the stop hold counted by the clock, so a missing reading cannot hide heat (0.4) | `hard_ceiling_c`, `stop_hits` |
+| 16 | read 4 times a second within 10 C of the stop level (0.4) | `fast_tick_s`, `fast_within_c` |
+| 17 | hand back to the program that called it, with a clear reason: 77 heat, 78 no sensor, 79 idle not confirmed, 80 memory, 81 ceiling; a command's own failure keeps its own code (0.4) | `after_heat_stop: "return"`, `run_result.json` |
+| 18 | "cool enough?" and "how hot now?" for a caller that gates its own starts (0.4) | `heatguard wait-cool`, `api.wait_until_cool()`, `api.hottest_now()` |
+| 19 | a live view any program can read, every second (0.4) | `live.json`, `heatguard live`, `api.live_status()` |
+| 20 | a warning 3 C below the stop level; a power forecast 20 s ahead (watch only); where a power level settles (0.4) | `near_stop_level`, `forecast_alarm`, `heatguard estimate` |
+| 21 | record when the GPU slows itself down and why (power or heat), with exact seconds; the kernel's CPU throttle counters on x86 (0.4) | `gpu_slowdown_*` events, `gpu_slowdown_s` |
+| 22 | memory guard: refuse a model server that would not fit; stop cleanly before free memory runs out (0.4) | `heatguard mem-check`, `memory_floor_gb` |
+| 23 | fans where the machine reports a real speed; say plainly what cannot be read (0.4) | `fan_*_rpm`, `capabilities` |
+| 24 | one report per session with one time line of every slowdown and every action (0.4) | `report_*.txt`, `heatguard report` |
+| 25 | check recorded traces against the stop rule, with no hardware (0.4) | `heatguard check-traces` |
 
 ## 🖥️ `heatguard show`
 
@@ -111,6 +122,12 @@ heatguard run --settings examples/gb10.json -- python my_batch.py
 | 6 | `heatguard baseline --settings FILE` | measure the loaded-idle floor (server loaded, no requests) |
 | 7 | `heatguard show [--watch 1]` | every sensor in a colour table, like `nvidia-smi`: file read, plain meaning, temperature, limit, role, headroom bar, power rails and PROCHOT; no settings needed on a GB10 |
 | 8 | `heatguard record [--out DIR] [--duration S]` | record only, beside any batch: samples every second, PROCHOT and clock events, a summary; never acts, takes no lock |
+| 9 | `heatguard wait-cool --max-c C --hold-s S` | return 0 once the hottest sensor stayed at or below C for S seconds |
+| 10 | `heatguard live` | what a running heatguard sees now (live.json) |
+| 11 | `heatguard estimate --gpu-w W --cpu-w W` | where this average power settles, and whether that is safe |
+| 12 | `heatguard mem-check --weights-gb G` | whether a model server would fit in memory |
+| 13 | `heatguard report SUMMARY_JSON` | print a session's report again |
+| 14 | `heatguard check-traces FOLDER` | replay recorded traces through the stop rule |
 
 Any setting can be overridden: `--set stop_c=90` or the environment variable `HEATGUARD_STOP_C=90`.
 
@@ -132,7 +149,11 @@ A settings file (JSON, or YAML with PyYAML installed) gives the thermal values. 
 |---|---|
 | `sensor_source` | where temperatures come from, as `module:Class` |
 | `start_max_c`, `start_hold_s` | start only after the hottest sensor stays at or below this for this long |
-| `stop_c`, `stop_hits` | stop when the hottest sensor is at or above this on this many readings in a row |
+| `stop_c`, `stop_hits` | stop when the hottest sensor stays at or above this for (stop_hits - 1) x tick_s seconds, counted by the clock |
+| `hard_ceiling_c` | one reading at or above this stops at once |
+| `after_heat_stop`, `start_gate` | `return`: end after a heat stop and let the caller restart; `false`: start at once (the caller gates) |
+| `warn_margin_c`, `forecast` | the warning level below the stop level; the fitted power formula (watch only) |
+| `memory_floor_gb`, `memory_safe_total_gb`, `memory_max_weights_gb` | the memory guard |
 | `resume_max_c`, `resume_hold_s` | after a stop, cool to this and stay there this long |
 | `sensor_loss_s` | no valid reading for this long counts as a lost sensor |
 | `escalation_stops`, `escalation_window_s` | this many stops in this window: pause for a person |
@@ -148,8 +169,12 @@ Examples: [examples/acceptance.json](examples/acceptance.json) (a temperature in
 | `events.jsonl` | `state_dir` | one event per line, with watchdog id and sequence number |
 | `keeper_events.jsonl` | `state_dir` | what the keeper did |
 | `heartbeat.json` | `run_dir` (memory) | a counter and the time, rewritten every second |
+| `live.json` | `run_dir` (memory) | what heatguard sees now, rewritten every reading |
+| `run_result.json` | `state_dir` | why a run ended and its exit code |
+| `workload_output.log` | `state_dir` | the command's own output, appended, never overwritten |
+| `samples_*.csv`, `summary_*.json`, `report_*.txt` | `state_dir` | every sensor every reading; peaks and totals; the session report |
 
-## 🧪 Platforms and status (0.3.2)
+## 🧪 Platforms and status (0.4.0)
 
 Install and use per platform: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
@@ -160,7 +185,7 @@ Install and use per platform: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 | macOS, Apple Silicon | `heatguard-mac` | the die temperature probes (24 on an M4, through IOHIDEventSystemClient, no root); the thermal pressure level stops at its own limit | 95 C (inferred: Apple publishes no limit), or pressure "serious" | CPU utilisation | Mac mini M4: 40 sensors and the pressure level read; real stops, idle confirmed, restart |
 | anything else on Linux | core only | none: records, never protects | | | |
 
-All profiles are **provisional**: protection needs `allow_provisional: true` until a platform passes its validation gate. One open point for GB10: on a fast climb the stop fires 1.5 to 2.1 C above the stop level (two readings, one per second). AMD x86 (k10temp) is not covered yet.
+All profiles are **provisional**: protection needs `allow_provisional: true` until a platform passes its validation gate. On GB10 the stop level and ceiling come from measurement (NVIDIA publishes no CPU or ACPI limit for GB10). Replayed on 199 running hours of GN100 traces, 92 C held 3 s with the 95 C ceiling stops 12 of 71 climbs past 92 C and every reading of 95 C or more. AMD x86 (k10temp) is not covered yet.
 
 ## 📚 Documentation
 

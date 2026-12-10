@@ -21,6 +21,7 @@ from heatguard.heartbeat import HeartbeatWriter, boot_id
 from heatguard.idle import IdleVerifier
 from heatguard.insight import Insight
 from heatguard.slowdown import SlowdownTracker
+from heatguard.machine import MachineReader, capabilities, flatten_machine
 from heatguard.lock import InstanceLock
 from heatguard.policy import FloorMeter, RateRule, components_at_limit, guarded_summary
 from heatguard.rules import Escalation, HoldTimer, SensorMonitor, StopCounter
@@ -53,7 +54,7 @@ def file_paths(settings):
 
 # Why a run ended, and the exit code `heatguard run` returns for it (docs/INTERFACE.md).
 # A workload that ends by itself returns its own code; run_result.json is authoritative.
-EXIT_HEAT_STOP, EXIT_SENSOR_LOSS, EXIT_HEAT_STOP_UNVERIFIED = 77, 78, 79
+EXIT_HEAT_STOP, EXIT_SENSOR_LOSS, EXIT_HEAT_STOP_UNVERIFIED, EXIT_MEMORY_LOW = 77, 78, 79, 80
 HEAT_REASONS = ("over_temperature", "hard_ceiling", "rate_of_rise", "component_limit", "prochot")
 
 
@@ -95,6 +96,9 @@ class Watchdog(object):
         self.launcher, self.idle, self.clock = launcher, idle, clock
         self.id = watchdog_id or uuid.uuid4().hex[:12]
         self.paths = file_paths(settings)
+        self.machine = MachineReader(self.s)
+        self.machine_last = {}  # type: Dict[str, Any]
+        self.mem_low_count, self.throttle_seen = 0, None  # type: int, Optional[int]
         self.session_id = settings["session_id"] or "session-%s" % self.id
         self.lock = InstanceLock(self.paths["lock"])
         self.heartbeat = HeartbeatWriter(self.paths["heartbeat"], self.id, clock)
@@ -304,11 +308,41 @@ class Watchdog(object):
             self._was_lost = lost
         self.hottest = hottest if hottest is not None and not lost else None
         self._check_extras(readings or [])
-        self._record(readings)
         state, gpu = self.state.value if self.state else "", getattr(self.sensors, "gpu_last", None)
+        self._machine_check(state)
+        self._record(readings)
         self.slowdown.update(self.clock.wall(), state, gpu)
-        self.insight.update(self.clock.wall(), state, self.hottest, gpu, getattr(self.sensors, "extras_last", None) or {})
+        self.insight.update(self.clock.wall(), state, self.hottest, gpu, getattr(self.sensors, "extras_last", None) or {},
+                            self.machine_last)
         return self.hottest.temp_c if self.hottest is not None else None
+
+    def _machine_check(self, state):
+        # type: (str) -> None
+        """Fans, kernel CPU throttle counter, free memory (the memory rule itself is in _tick_running)."""
+        m = self.machine_last = self.machine.read()
+        self.summary.update_machine(m)
+        t = m.get("cpu_throttle_count")
+        if t is not None and self.throttle_seen is not None and t > self.throttle_seen:
+            self.events.emit("cpu_throttle", count=t, delta=t - self.throttle_seen, state=state)
+        self.throttle_seen = t if t is not None else self.throttle_seen
+
+    def _memory_low(self):
+        # type: () -> bool
+        """Free memory below memory_floor_gb for memory_floor_hits readings in a row (off when the floor is null)."""
+        floor, mem = self.s["memory_floor_gb"], self.machine_last.get("mem_available_gb")
+        if floor is None or mem is None:
+            self.mem_low_count = 0
+            return False
+        self.mem_low_count = self.mem_low_count + 1 if mem < floor else 0
+        return self.mem_low_count >= self.s["memory_floor_hits"]
+
+    def fast(self):
+        # type: () -> bool
+        """Read 4 times a second while the hottest reading is within fast_within_c of the stop level."""
+        within, stop = self.s["fast_within_c"], self.s["stop_c"]
+        h = self.hottest.temp_c if self.hottest is not None else None
+        return bool(within is not None and self.s["fast_tick_s"] and stop is not None and h is not None
+                    and h >= stop - within)
 
     def _decider(self):
         # type: () -> Dict[str, Any]
@@ -338,7 +372,7 @@ class Watchdog(object):
         extras = getattr(self.sensors, "extras_last", None) or {}
         gpu = getattr(self.sensors, "gpu_last", None)
         self.summary.update(readings or [], gpu, extras, self.s["clock_check_util_pct"])
-        self.recorder.write(base, readings, gpu, flatten_extras(extras))
+        self.recorder.write(base, readings, gpu, dict(flatten_extras(extras), **flatten_machine(self.machine_last)))
 
     def _handle_requests(self, now):
         # type: (float) -> None
@@ -472,6 +506,11 @@ class Watchdog(object):
         if self.monitor.lost(now):
             self._begin_stop("sensor_loss", pause=True)
             return
+        if self._memory_low():
+            self.events.emit("memory_low", available_gb=self.machine_last.get("mem_available_gb"),
+                             floor_gb=self.s["memory_floor_gb"], hits=self.s["memory_floor_hits"])
+            self._begin_stop("memory_low", pause=True)
+            return
         rate_fired = self.rate.update(now, hottest_c)  # fed every tick so its window stays current
         fired = self.stop_counter.update(hottest_c, now)
         if hottest_c is not None and hottest_c >= self.s["stop_c"]:  # every reading at or above the level, logged
@@ -549,6 +588,9 @@ class Watchdog(object):
         returning = self.s["after_heat_stop"] == "return"
         if returning and self.last_stop_reason == "sensor_loss":
             self._end("sensor_loss", EXIT_SENSOR_LOSS, idle_verified=result.verified)
+        elif returning and self.last_stop_reason == "memory_low":
+            self._end("memory_low", EXIT_MEMORY_LOW, idle_verified=result.verified,
+                      available_gb=self.machine_last.get("mem_available_gb"), floor_gb=self.s["memory_floor_gb"])
         elif self.pause_after_stop:
             self._pause(self.last_stop_reason or "paused")
         elif returning and self.last_stop_reason in HEAT_REASONS:  # the caller cools, gates and restarts
@@ -593,7 +635,8 @@ class Watchdog(object):
         while self.state not in TERMINAL_STATES:
             started = self.clock.monotonic()
             self.tick()
-            self.clock.sleep(self.s["tick_s"] - (self.clock.monotonic() - started))
+            step = self.s["fast_tick_s"] if self.fast() else self.s["tick_s"]
+            self.clock.sleep(step - (self.clock.monotonic() - started))
         self.close()
         return self.state
 
@@ -625,6 +668,13 @@ class Watchdog(object):
                   "platform": (self.s.get("_profile") or {}).get("platform"),
                   "clock_throttle_mhz": self.s["clock_throttle_mhz"],
                   "clock_check_util_pct": self.s["clock_check_util_pct"]}
+        header["files"] = {"events": os.path.abspath(self.paths["events"]), "samples": os.path.abspath(self.recorder.path)}
+        header["capabilities"] = capabilities(self.s, self.machine_last, gpu)
         path = self.recorder.path.replace("samples_", "summary_").replace(".csv", ".json")
         self.summary.write(path, header, mine)
         logger.info("session summary: %s", path)
+        try:
+            from heatguard.report import write as write_report
+            logger.info("session report: %s", write_report(path, self.s["tick_s"]))
+        except Exception as e:  # the report must never stop a clean exit
+            logger.warning("session report not written: %s", e)

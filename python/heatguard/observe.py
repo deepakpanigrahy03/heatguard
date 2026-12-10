@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 from heatguard.events import FORMAT, EventLog
 from heatguard.insight import Insight
 from heatguard.slowdown import SlowdownTracker
+from heatguard.machine import MachineReader, capabilities, flatten_machine
 from heatguard.policy import guarded_summary
 from heatguard.record import SamplesCsv, SessionSummary, flatten_extras
 from heatguard.signals import SignalTracker
@@ -37,6 +38,8 @@ class SignalRecorder(object):
         self.csv = SamplesCsv(out_dir, self.session_id, self.id)
         self.signals = SignalTracker(self.events, settings)
         self.slowdown = SlowdownTracker(self.events)
+        self.machine = MachineReader(settings)
+        self.machine_last, self.throttle_seen, self.hottest_c = {}, None, None  # type: Dict[str, Any], Optional[int], Optional[float]
         self.insight = Insight(settings, self.events, os.path.join(settings["run_dir"], "live_record.json"), "record")
         self.summary = SessionSummary()
         self.ticks, self.lost, self.stop_requested = 0, False, False
@@ -75,9 +78,16 @@ class SignalRecorder(object):
                 "state": STATE, "hottest_c": decider["value_c"], "hottest_sensor": decider["sensor"],
                 "restart_count": 0}
         self.summary.update(readings, gpu, extras, self.s["clock_check_util_pct"])
-        self.csv.write(base, readings, gpu, flatten_extras(extras))
+        m = self.machine_last = self.machine.read()
+        self.summary.update_machine(m)
+        t = m.get("cpu_throttle_count")
+        if t is not None and self.throttle_seen is not None and t > self.throttle_seen:
+            self.events.emit("cpu_throttle", count=t, delta=t - self.throttle_seen, state=STATE)
+        self.throttle_seen = t if t is not None else self.throttle_seen
+        self.hottest_c = decider["value_c"]
+        self.csv.write(base, readings, gpu, dict(flatten_extras(extras), **flatten_machine(m)))
         self.slowdown.update(wall, STATE, gpu)
-        self.insight.update(wall, STATE, hottest, gpu, extras)
+        self.insight.update(wall, STATE, hottest, gpu, extras, self.machine_last)
         self.ticks += 1
         self._log(decider)
 
@@ -88,8 +98,8 @@ class SignalRecorder(object):
         if self._last_log is not None and now - self._last_log < self.s["log_every_s"]:
             return
         self._last_log = now
-        logger.info("recording: %d rows, hottest %s C (%s), PROCHOT %s, files in %s", self.ticks,
-                    decider["value_c"], decider["sensor"], "on" if self.signals.prochot_on else "off", self.out_dir)
+        logger.info("recording: %d rows, hottest %s C (%s), firmware PROCHOT flag %s, files in %s", self.ticks,
+                    decider["value_c"], decider["sensor"], 1 if self.signals.prochot_on else 0, self.out_dir)
 
     def run(self, duration_s=None):
         # type: (Optional[float]) -> int
@@ -97,13 +107,23 @@ class SignalRecorder(object):
         begin = self.clock.monotonic()
         try:
             while not self.stop_requested:
+                started = self.clock.monotonic()
                 self.tick()
                 if duration_s is not None and self.clock.monotonic() - begin >= duration_s:
                     break
-                self.clock.sleep(self.s["tick_s"])
+                self.clock.sleep(max(0.0, self._step() - (self.clock.monotonic() - started)))
         finally:
             self.close()
         return self.ticks
+
+    def _step(self):
+        # type: () -> float
+        """fast_tick_s within fast_within_c of the stop level, tick_s otherwise (item 11)."""
+        within, stop, fast = self.s.get("fast_within_c"), self.s.get("stop_c"), self.s.get("fast_tick_s")
+        if within is not None and stop is not None and fast and self.hottest_c is not None \
+                and self.hottest_c >= stop - within:
+            return fast
+        return self.s["tick_s"]
 
     def close(self):
         # type: () -> str
@@ -120,6 +140,14 @@ class SignalRecorder(object):
                                   "gpu_name": gpu.name if gpu else None, "format": FORMAT,
                                   "platform": (self.s.get("_profile") or {}).get("platform"),
                                   "clock_throttle_mhz": self.s["clock_throttle_mhz"],
-                                  "clock_check_util_pct": self.s["clock_check_util_pct"]}, mine)
+                                  "clock_check_util_pct": self.s["clock_check_util_pct"],
+                                  "files": {"events": os.path.abspath(self.events.path),
+                                            "samples": os.path.abspath(self.csv.path)},
+                                  "capabilities": capabilities(self.s, self.machine_last, gpu)}, mine)
         logger.info("recording ended: %d rows; summary %s", self.ticks, path)
+        try:
+            from heatguard.report import write as write_report
+            logger.info("session report: %s", write_report(path, self.s["tick_s"]))
+        except Exception as e:  # never let the report break a clean end
+            logger.warning("session report not written: %s", e)
         return path

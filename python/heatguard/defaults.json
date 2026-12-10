@@ -72,5 +72,13 @@
   "workload_log": null,
   "warn_margin_c": 3.0,
   "warn_rearm_s": 60.0,
-  "forecast": null
+  "forecast": null,
+  "fast_tick_s": 0.25,
+  "fast_within_c": 10.0,
+  "fans": "auto",
+  "fans_note": null,
+  "memory_floor_gb": null,
+  "memory_floor_hits": 2,
+  "memory_safe_total_gb": null,
+  "memory_max_weights_gb": null
 }

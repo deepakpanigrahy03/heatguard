@@ -14,6 +14,9 @@ heatguard has one core package (`heatguard`) and one package per platform. The p
 | components with their own limit | SSD stops at its warning limit; network ports, Wi-Fi recorded | SSD stops at its warning limit; Wi-Fi, embedded controller recorded | pressure level stops at "serious"; SSD and other probes recorded | recorded |
 | proof the workload stopped | GPU power and utilisation back to the loaded-idle level | CPU utilisation (and package power when RAPL is readable) | CPU utilisation (at most 25 %; a Mac at rest runs 11-15 %) | |
 | extra signals | spark_hwmon (optional): 14 power rails, energy, PROCHOT flag | | thermal pressure level | |
+| fan | not readable: `acpi_fan` always reads 2 (a level, not a speed) | readable where the machine has a hwmon fan (ThinkPad: `thinkpad` fan1) | not readable yet (needs the SMC interface) | any hwmon fan |
+| chip slows itself (recorded) | GPU clock event reasons with microsecond counters, labelled power / heat | kernel CPU thermal throttle counters; GPU reasons if an NVIDIA card is present | none readable | kernel counters where present |
+| memory guard | free-memory floor 8 GB; start check: total at most 110 GB, weights at most 65 GB | readable; no default floor (set `memory_floor_gb`) | readable (vm_stat); no default floor | readable on Linux |
 | needs root | no | no | no | no |
 | status | provisional | provisional | provisional | |
 | proven on | DGX Spark: 15 real stops (light and heavy load), crash tests; GN100: sensors, `show`, `record` | ThinkPad 20TD: 3 real stops, 2 verified idles and restarts, escalation pause, crash tests | Mac mini M4: 40 sensors read, real stops and idle check | |
@@ -64,6 +67,8 @@ bash validation/acceptance.sh     # from a clone, Linux: crash tests, about 3 mi
 | `heatguard probe` | the guarded set and where every setting comes from, as JSON |
 | `heatguard wait-cool --max-c 58 --hold-s 30` | returns once the machine is cool enough (for a caller that gates its own starts) |
 | `heatguard check-traces <folder>` | checks recorded traces against the stop rule, with no hardware |
+| `heatguard live` / `estimate` / `mem-check` | what heatguard sees now; where a power level settles; whether a model server would fit in memory |
+| `heatguard report <summary.json>` | prints a session's report again (it is also written at the end of every run and recording) |
 
 A protected run, step by step:
 1. **Start:** heatguard waits until the hottest deciding sensor is at or below the start level for the hold time, then starts your command.

@@ -118,6 +118,7 @@ echo $?                                               # why it ended: see the ta
 | 77 | heatguard stopped the command for heat and confirmed the machine went idle (`after_heat_stop: "return"`) |
 | 78 | heatguard stopped the command because no sensor could be read for `sensor_loss_s` |
 | 79 | heatguard stopped the command for heat, but could not confirm the machine went idle: do not start new work yet |
+| 80 | heatguard stopped the command because free memory stayed below `memory_floor_gb` (0.4.0.dev6) |
 | 2 | refused to start (settings, platform, lock) |
 | 3 | cancelled (Ctrl+C, SIGTERM, `heatguard cancel`) |
 
@@ -145,6 +146,24 @@ From Python: `from heatguard import api`, then `api.live_status()`, `api.wait_un
 A GPU lowers its own clock when it reaches its power limit or gets too hot. The work keeps running, slower, and nothing in the experiment notices, but its time and energy change. heatguard records it on every reading, in `run` and in `record`, labelled `power`, `heat` or `other`: events `gpu_slowdown_started` / `gpu_slowdown_ended`, the `gpu_slowdown` column, and in the summary the exact seconds slowed per label (`gpu_slowdown_s`), from the GPU's own microsecond counters, so even a slowdown shorter than one reading counts. On the GN100 on Dec 10, the counters already showed 33.6 s of software and 2.2 s of hardware heat slowdown since the driver started, none of it recorded before. Needs an NVIDIA driver that reports clock event reasons (580 does); otherwise these fields stay empty.
 
 heatguard reads hwmon directly, so it needs no lm-sensors. On some x86 boards `sudo sensors-detect` loads extra drivers (for example a fan controller); heatguard then sees those sensors too.
+
+### Memory guard (0.4.0.dev6)
+On the GB10 the CPU and GPU share one 128 GB memory; a model server that fills it freezes the machine for hours, and a frozen machine records nothing.
+- **Before a model server starts:** `heatguard mem-check --weights-gb 60 --engine-fraction 0.8` (or `--reserve-gb R`) adds what the server will hold, max(weights, reserve), to what is in use now. Exit 0 fits, 1 refused with the reason (weights above `memory_max_weights_gb`, 65 GB on GB10, or a total above `memory_safe_total_gb`, 110 GB on GB10). From Python: `api.memory_check(...)`. heatguard does not start model servers; the caller asks before starting one.
+- **While running:** when free memory stays below `memory_floor_gb` (8 GB on GB10; off elsewhere unless set) for `memory_floor_hits` readings (default 2), heatguard stops the command cleanly (event `memory_low`). With `after_heat_stop: "return"` it ends with exit code 80; otherwise it pauses for a person, because cooling does not free memory.
+
+### Faster readings near the limit, fans, CPU throttling (0.4.0.dev6)
+- Within `fast_within_c` (10 C) of the stop level heatguard reads every `fast_tick_s` (0.25 s) instead of every second, so a 3 C-per-second climb is seen in quarter-second steps. The stop hold is counted by the clock, so it means the same time at either speed.
+- Fans are recorded where the machine reports a real speed (column `fan_<name>_rpm`); the session report says plainly where they cannot be read (GB10, Mac).
+- On x86 Linux the kernel's CPU thermal throttle counters are recorded (`cpu_throttle_count`, event `cpu_throttle`), next to the GPU's own slowdowns.
+- The samples file is flushed on every row and forced to disk every 5 s, so a sudden power cut loses at most about 5 s.
+
+### Session report (0.4.0.dev6)
+At the end of every run and recording heatguard writes `report_<session>_<id>.txt` beside the summary, and a `report` block inside the summary JSON: hours watched, hottest reading and its sensor, stops and time paused, warnings, GPU slowdowns (count and seconds by power / heat / other), CPU throttle events, lowest free memory, missing readings and gaps, what this machine cannot read, and one time line of every chip slowdown and every heatguard action. `heatguard report <summary.json>` prints it again.
+
+### When heatguard itself fails (fail safe)
+- No valid reading for `sensor_loss_s` (3 s on every platform): the command is stopped; an unreadable sensor is never counted as cool.
+- heatguard's watchdog stops, crashes or hangs: a separate small process (the keeper) holds the command and stops it when the watchdog's heartbeat stops changing for `keeper_stale_s` (default 5 s) or the watchdog's pipe closes. The keeper waits slightly longer than the 3 s of the spec on purpose: one GPU query may take up to 2 s (`gpu_query_timeout_s`), and a shorter wait could stop healthy work.
 
 ### The stop rule (0.4.0)
 - **Hard ceiling** (`hard_ceiling_c`; GB10 95 C, x86 the CPU's limit minus 5 C, Mac 100 C): one reading at or above it stops the work at once.

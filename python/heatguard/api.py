@@ -66,6 +66,37 @@ def wait_until_cool(max_c, hold_s, timeout_s=None, settings=None):
     return wait(sensors, SystemClock(), max_c, hold_s, timeout_s, s["tick_s"], s["log_every_s"])
 
 
+def memory_check(weights_gb, reserve_gb=None, engine_fraction=None, settings=None):
+    # type: (float, Optional[float], Optional[float], Optional[Dict[str, Any]]) -> Dict[str, Any]
+    """Before a model server starts: would it fit (item 8)?
+
+    The server will hold max(weights, its reserve) on top of what is in use now. Its
+    reserve is reserve_gb, or engine_fraction x total memory (an engine's memory setting,
+    e.g. vLLM gpu_memory_utilization). Refused when the weights exceed memory_max_weights_gb
+    or the projected total exceeds memory_safe_total_gb. Returns {"ok", "reason", ...}.
+    """
+    from heatguard.machine import read_memory
+    s = _settings(settings)
+    mem = read_memory()
+    total, avail = mem["mem_total_gb"], mem["mem_available_gb"]
+    safe, max_w = s.get("memory_safe_total_gb"), s.get("memory_max_weights_gb")
+    if safe is None and max_w is None:
+        return {"ok": None, "available": False, "reason": "memory_safe_total_gb and memory_max_weights_gb not set"}
+    if total is None or avail is None:
+        return {"ok": None, "available": False, "reason": "memory not readable on this machine"}
+    reserve = reserve_gb if reserve_gb is not None else (engine_fraction * total if engine_fraction else 0.0)
+    in_use = round(total - avail, 2)
+    projected = round(in_use + max(weights_gb, reserve), 2)
+    out = {"available": True, "weights_gb": weights_gb, "reserve_gb": round(reserve, 2), "in_use_now_gb": in_use,
+           "projected_total_gb": projected, "mem_total_gb": total, "safe_total_gb": safe, "max_weights_gb": max_w}
+    if max_w is not None and weights_gb > max_w:
+        return dict(out, ok=False, reason="weights %.1f GB exceed the limit of %.1f GB" % (weights_gb, max_w))
+    if safe is not None and projected > safe:
+        return dict(out, ok=False, reason="projected total %.1f GB (in use now %.1f + model %.1f) exceeds the safe "
+                    "level of %.1f GB" % (projected, in_use, max(weights_gb, reserve), safe))
+    return dict(out, ok=True, reason="fits: projected %.1f GB of a safe %s GB" % (projected, safe))
+
+
 def estimate(gpu_w, cpu_w, settings=None, margin_c=ESTIMATE_MARGIN_C):
     # type: (float, float, Optional[Dict[str, Any]], float) -> Dict[str, Any]
     """Where a workload with this average power settles, and whether settled + margin stays below stop_c.

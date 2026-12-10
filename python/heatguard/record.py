@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from heatguard.gpu import SLOW_REASONS, GpuSample, active_reasons, slow_labels
 from heatguard.sensors import Reading
 
+FSYNC_EVERY_S = 5.0
 FIXED = ["wall", "wall_ns", "mono", "state", "hottest_c", "hottest_sensor", "restart_count",
          "gpu_temp_c", "gpu_power_w", "gpu_util_pct", "gpu_source"]
 
@@ -27,6 +28,7 @@ class SamplesCsv(object):
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in session_id)
         self.path = os.path.join(folder, "samples_%s_%s.csv" % (safe, watchdog_id))
         self._file, self._writer, self._columns = None, None, None  # type: Any, Any, Optional[List[str]]
+        self._synced = None  # type: Optional[float]
 
     def _open(self, readings, extra):
         # type: (List[Reading], Dict[str, Any]) -> None
@@ -65,6 +67,11 @@ class SamplesCsv(object):
             row["%s_raw" % r.sensor] = "" if not r.raw or r.raw.get("raw") is None else r.raw["raw"]
         self._writer.writerow(row)
         self._file.flush()
+        import time as _time
+        now = _time.monotonic()
+        if self._synced is None or now - self._synced >= FSYNC_EVERY_S:  # a power cut loses at most a few seconds
+            os.fsync(self._file.fileno())
+            self._synced = now
 
     def close(self):
         # type: () -> None
@@ -99,6 +106,19 @@ class SessionSummary(object):
         self.max_gpu_power_w = None  # type: Optional[float]
         from heatguard.slowdown import CounterTotals
         self.slowdown = CounterTotals()
+        self.min_mem_gb = None  # type: Optional[float]
+        self.throttle_first = self.throttle_last = None  # type: Optional[int]
+
+    def update_machine(self, m):
+        # type: (Dict[str, Any]) -> None
+        """Lowest free memory and the kernel CPU throttle counter's growth."""
+        mem = m.get("mem_available_gb")
+        if mem is not None:
+            self.min_mem_gb = mem if self.min_mem_gb is None else min(self.min_mem_gb, mem)
+        t = m.get("cpu_throttle_count")
+        if t is not None:
+            self.throttle_first = t if self.throttle_first is None else self.throttle_first
+            self.throttle_last = t
 
     def update(self, readings, gpu, extras, util_min_pct):
         # type: (List[Reading], Optional[GpuSample], Dict[str, Any], float) -> None
@@ -133,7 +153,9 @@ class SessionSummary(object):
                     prochot_ticks=self.prochot_ticks, ticks=self.ticks,
                     min_gpu_clock_under_load_mhz=self.min_clock_under_load, stop_reasons=stops,
                     verified_idle=sum(1 for e in events if e["kind"] == "idle_result" and e.get("verified")),
-                    event_counts=kinds, gpu_slowdown_s=self.slowdown.seconds())
+                    event_counts=kinds, gpu_slowdown_s=self.slowdown.seconds(), min_mem_available_gb=self.min_mem_gb,
+                    cpu_throttle_increase=None if self.throttle_first is None
+                    else max(0, self.throttle_last - self.throttle_first))
         with open(path, "w") as f:
             json.dump(data, f, indent=1, sort_keys=True)
 

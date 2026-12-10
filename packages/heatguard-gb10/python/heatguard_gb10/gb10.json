@@ -77,6 +77,11 @@
     ]
   },
   "values": {
+    "fans": {"value": "none", "provenance": "measured", "reason": "acpi_fan fan1_input reads 2 at idle and under load: a fan level, not a speed", "date": "2026-12-10", "source": "GN100 sensors output"},
+    "fans_note": {"value": "acpi_fan always reads 2 (a level, not a speed)", "provenance": "measured", "date": "2026-12-10", "source": "GN100 sensors output"},
+    "memory_floor_gb": {"value": 8.0, "provenance": "inferred", "reason": "CPU and GPU share 128 GB; Qwen3 30B at 16-bit filled it and froze the machine for hours; stop cleanly before that", "date": "2026-12-10", "source": "improvement spec item 8"},
+    "memory_safe_total_gb": {"value": 110.0, "provenance": "inferred", "reason": "rule in use: total at most about 110 GB of 128 GB", "date": "2026-12-10", "source": "improvement spec item 8"},
+    "memory_max_weights_gb": {"value": 65.0, "provenance": "inferred", "reason": "rule in use: model weights at most 65 GB", "date": "2026-12-10", "source": "improvement spec item 8"},
     "forecast": {
       "value": {"a_c": 39.41, "r_gpu_c_per_w": 0.629, "r_cpu_c_per_w": 1.788, "tau_s": 30.0, "horizon_s": 20.0,
                 "cpu_energy_counter": "cpu_p"},

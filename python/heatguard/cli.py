@@ -12,6 +12,8 @@
   heatguard wait-cool --max-c C --hold-s S  exit 0 once the hottest sensor stayed at or below C for S s
   heatguard live                            what a running heatguard sees now (live.json), as JSON
   heatguard estimate --gpu-w W --cpu-w W    where this average power settles, and whether it is safe
+  heatguard mem-check --weights-gb G [--reserve-gb R | --engine-fraction F]  would a model server fit?
+  heatguard report SUMMARY_JSON             print a session report again
 """
 
 import argparse
@@ -50,7 +52,7 @@ def _parser():
     p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record", "wait-cool",
-                 "live", "estimate"):
+                 "live", "estimate", "mem-check"):
         sp = sub.add_parser(name)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -73,11 +75,18 @@ def _parser():
             sp.add_argument("--gpu-w", type=float, required=True, help="expected average GPU power, W")
             sp.add_argument("--cpu-w", type=float, required=True, help="expected average CPU power, W")
             sp.add_argument("--margin-c", type=float, default=None, help="safety margin in C (default 6)")
+        if name == "mem-check":
+            sp.add_argument("--weights-gb", type=float, required=True, help="model weights, GB")
+            sp.add_argument("--reserve-gb", type=float, default=None, help="memory the server reserves, GB")
+            sp.add_argument("--engine-fraction", type=float, default=None,
+                            help="or the engine's memory setting as a fraction of all memory (e.g. 0.8)")
         if name == "record":
             sp.add_argument("--out", default=None, metavar="DIR",
                             help="folder for the files (default: <state_dir>/record)")
             sp.add_argument("--duration", type=float, default=None, metavar="SECONDS",
                             help="stop after SECONDS (default: until Ctrl+C or SIGTERM)")
+    rep = sub.add_parser("report", help="print the report of a finished session")
+    rep.add_argument("summary", help="summary_<session>_<id>.json")
     rp = sub.add_parser("check-traces", help="check recorded traces against the stop rule (no hardware)")
     rp.add_argument("paths", nargs="+", help="trace CSV files or folders (heatguard samples, supervisor sensors)")
     rp.add_argument("--stop-c", type=float, default=92.0, help="stop level (default 92)")
@@ -122,6 +131,32 @@ def cmd_estimate(settings, gpu_w, cpu_w, margin_c):
     if not result["available"]:
         return EXIT_REFUSED
     return EXIT_OK if result["safe"] else EXIT_ERROR
+
+
+def cmd_mem_check(settings, weights_gb, reserve_gb, engine_fraction):
+    # type: (dict, float, Optional[float], Optional[float]) -> int
+    """Exit 0 fits, 1 refused, 2 not set or not readable here."""
+    from heatguard.api import memory_check
+    result = memory_check(weights_gb, reserve_gb, engine_fraction, settings)
+    _out(result)
+    if result["ok"] is None:
+        return EXIT_REFUSED
+    if not result["ok"]:
+        logger.error("refused: %s", result["reason"])
+    return EXIT_OK if result["ok"] else EXIT_ERROR
+
+
+def cmd_report(path):
+    # type: (str) -> int
+    """Rebuild and print a session report from its summary."""
+    from heatguard import report
+    if not os.path.isfile(path):
+        logger.error("not found: %s", path)
+        return EXIT_REFUSED
+    text_path = report.write(path)
+    with open(text_path) as f:
+        sys.stdout.write(f.read())
+    return EXIT_OK
 
 
 def cmd_check_traces(args):
@@ -341,12 +376,14 @@ def main(argv=None):
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     if args.cmd == "check-traces":
         return cmd_check_traces(args)  # no machine, no settings: traces only
+    if args.cmd == "report":
+        return cmd_report(args.summary)  # files only
     if args.cmd == "show":
         logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen, from the very start
     overrides = list(args.set)
     named = any(o.startswith(("platform=", "sensor_source=")) for o in overrides)
     if args.cmd in ("show", "probe", "record", "run", "baseline", "status", "resume", "cancel", "wait-cool",
-                    "live", "estimate") \
+                    "live", "estimate", "mem-check") \
             and not args.settings \
             and not named:
         overrides.insert(0, 'platform="auto"')  # reading needs no settings: recognise the machine
@@ -370,6 +407,8 @@ def main(argv=None):
             return cmd_live(settings, args.max_age)
         if args.cmd == "estimate":
             return cmd_estimate(settings, args.gpu_w, args.cpu_w, args.margin_c)
+        if args.cmd == "mem-check":
+            return cmd_mem_check(settings, args.weights_gb, args.reserve_gb, args.engine_fraction)
         if args.cmd == "record":
             return cmd_record(settings, args.out, args.duration)
         if args.cmd == "show":

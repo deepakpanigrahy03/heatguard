@@ -29,12 +29,14 @@ POSITIVE_KEYS = (
     "scope_ready_timeout_s", "keeper_stale_s", "keeper_poll_s", "heartbeat_stale_s",
     "floor_window_s", "floor_max_slope_c_per_min", "floor_timeout_s", "rate_window_s",
     "idle_hold_s", "idle_timeout_s", "gpu_query_timeout_s", "engine_check_timeout_s", "alias_tolerance_c",
-    "warn_margin_c", "warn_rearm_s",
+    "warn_margin_c", "warn_rearm_s", "fast_tick_s", "fast_within_c", "memory_floor_gb",
+    "memory_safe_total_gb", "memory_max_weights_gb",
 )
 NON_NEGATIVE_KEYS = ("clock_check_util_pct", "floor_settle_s", "floor_margin_c", "component_margin_c",
                      "idle_power_band_w", "idle_util_max_pct")
-INTEGER_KEYS = ("stop_hits", "escalation_stops", "restart_ceiling", "floor_min_points", "rate_min_points")
+INTEGER_KEYS = ("memory_floor_hits", "stop_hits", "escalation_stops", "restart_ceiling", "floor_min_points", "rate_min_points")
 CHOICES = {
+    "fans": ("auto", "none"),
     "use_systemd_scope": ("auto", "always", "never"),
     "recovery_on_survivor": ("stop",),  # adopt is not offered: see the release notes
     "start_mode": ("fixed", "floor"),
@@ -194,6 +196,8 @@ def validate(s):
                                            and s["floor_max_c"] <= s["start_cap_c"]):
         raise SettingsError("need resume_max_c < stop_c, start_cap_c < stop_c and floor_max_c <= start_cap_c")
     # The keeper must not mistake one slow watchdog tick for a dead watchdog.
+    if s["fast_tick_s"] is not None and s["fast_tick_s"] > s["tick_s"]:
+        raise SettingsError("fast_tick_s must not be longer than tick_s (it is the faster reading near the stop level)")
     if s["keeper_stale_s"] <= s["tick_s"]:
         raise SettingsError("keeper_stale_s must be longer than tick_s")
 

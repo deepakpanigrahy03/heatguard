@@ -51,10 +51,12 @@ class Insight(object):
         self.last_alarm = None  # type: Optional[float]
         self.forecast_c = self.gpu_w = self.cpu_w = None  # type: Optional[float]
         self.slowdown = None  # type: Optional[list]
+        self.machine = {}  # type: Dict[str, Any]
 
-    def update(self, wall, state, hottest, gpu, extras):
-        # type: (float, str, Any, Any, Dict[str, Any]) -> None
+    def update(self, wall, state, hottest, gpu, extras, machine=None):
+        # type: (float, str, Any, Any, Dict[str, Any], Optional[Dict[str, Any]]) -> None
         """One reading: events when due, then live.json. Never raises."""
+        self.machine = machine or {}
         try:
             value = hottest.temp_c if hottest is not None else None
             self._power(wall, gpu, extras)
@@ -135,7 +137,8 @@ class Insight(object):
             "stop_c": self.s.get("stop_c"), "hard_ceiling_c": self.s.get("hard_ceiling_c"), "warn_c": self.warn_c,
             "near_stop": self.near, "forecast_c": self.forecast_c,
             "forecast_horizon_s": self.forecast["horizon_s"] if self.forecast else None,
-            "gpu_slowdown": self.slowdown,
+            "gpu_slowdown": self.slowdown, "mem_available_gb": self.machine.get("mem_available_gb"),
+            "fans_rpm": self.machine.get("fans") or None,
             "gpu_w": None if self.gpu_w is None else round(self.gpu_w, 2),
             "cpu_w": None if self.cpu_w is None else round(self.cpu_w, 2),
         }, durable=False)

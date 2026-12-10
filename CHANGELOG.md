@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0.dev6 (2026-12-10): the rest of the improvement spec (items 4 to 8, 11, 12)
+
+- Item 11: within 10 C of the stop level readings come every 0.25 s instead of every second (`fast_tick_s`, `fast_within_c`), in `run` and `record`.
+- Item 4: fan speeds from hwmon where they are real (`fan_<name>_rpm`); GB10 (acpi_fan always reads 2) and Mac (needs SMC) say "not readable".
+- Item 2 (rest): the kernel's CPU thermal throttle counters on x86 Linux (`cpu_throttle_count`, event `cpu_throttle`).
+- Item 5: the samples file is forced to disk every 5 s (still flushed every row).
+- Item 6: a report per session (`report_<session>_<id>.txt` and `report` in the summary): hours, hottest and sensor, stops and paused time, warnings, GPU slowdowns by label, CPU throttling, lowest free memory, missing readings, what cannot be read, one time line; `heatguard report <summary.json>`.
+- Item 7: every platform reports the same capabilities list (fan, GPU slowdown, CPU throttle, memory) and the same report; the Mac's no-reading stop is 3 s like the others.
+- Item 8: memory guard. `heatguard mem-check` / `api.memory_check()` refuses a model server that would not fit (GB10: weights at most 65 GB, total at most 110 GB); free memory below `memory_floor_gb` (GB10 8 GB) stops the command cleanly (event `memory_low`; exit code 80 with `after_heat_stop: "return"`).
+- Item 12: documented as built (3 s no-reading stop on every platform; the keeper stops the command when the watchdog dies or hangs).
+- The recording log says "firmware PROCHOT flag 1" instead of "PROCHOT on": on GB10 the flag reads 1 even at idle and is not a sign of throttling.
+
 ## 0.4.0.dev5 (2026-12-10): items 2 and 3, the GPU's own slowdowns, labelled
 
 - Every reading records why the GPU runs below its requested clock (NVIDIA clocks event reasons) and labels it `power`, `heat` or `other`: events `gpu_slowdown_started` / `gpu_slowdown_ended` (with duration), CSV columns `gpu_slowdown` and `gpu_slow_<reason>_us`, `gpu_slowdown` in live.json.

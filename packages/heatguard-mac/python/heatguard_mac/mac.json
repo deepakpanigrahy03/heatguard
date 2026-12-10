@@ -34,6 +34,8 @@
     "tcal": "calibration constant (fixed, not live)"
   },
   "values": {
+    "fans": {"value": "none", "provenance": "inferred", "reason": "Mac fan speed needs the SMC interface, which heatguard does not read yet", "date": "2026-12-10", "source": "heatguard"},
+    "fans_note": {"value": "Mac fan speed needs the SMC interface (not read yet)", "provenance": "inferred", "date": "2026-12-10", "source": "heatguard"},
     "stop_c": {
       "value": 95.0,
       "provenance": "inferred",
@@ -78,10 +80,10 @@
       "source": "design v1.3"
     },
     "sensor_loss_s": {
-      "value": 5.0,
+      "value": 3.0,
       "provenance": "inferred",
-      "reason": "pressure unreadable for 5 s stops the workload",
-      "date": "2026-12-02",
+      "reason": "no reading for 3 s stops the workload, the same on every platform (improvement spec item 12; was 5 s)",
+      "date": "2026-12-10",
       "source": "design v1.3"
     },
     "escalation_stops": {

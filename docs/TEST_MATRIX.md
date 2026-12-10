@@ -83,9 +83,9 @@ Machines: GN100 (Acer Veriton GN100, GB10), SPARK (DGX Spark, GB10), THINKPAD (T
 | version | GN100 | SPARK | THINKPAD | MAC | DEV |
 |---|---|---|---|---|---|
 | 0.4.0.dev3 | ✅ 168 passed, 1 skipped | ✅ 168 passed, 1 skipped | ✅ 168 passed, 1 skipped | ✅ 167 passed, 2 skipped (dev2 failed the boot-id test; fixed in dev3) | ✅ 169 passed |
-| 0.4.0.dev4 | ✅ 179 passed | ⬜ | ⬜ | ⬜ | ✅ 179 passed |
-| 0.4.0.dev5 | ✅ 187 passed | ⬜ | ⬜ | ⬜ | ✅ 186 passed, 1 skipped |
-| 0.4.0.dev6 | ✅ 199 passed | ⬜ | ⬜ | ⬜ | ✅ 198 passed, 1 skipped |
+| 0.4.0.dev4 | ✅ 179 passed | — covered by dev7 | — covered by dev7 | — covered by dev7 | ✅ 179 passed |
+| 0.4.0.dev5 | ✅ 187 passed | — covered by dev7 | — covered by dev7 | — covered by dev7 | ✅ 186 passed, 1 skipped |
+| 0.4.0.dev6 | ✅ 199 passed | — covered by dev7 | — covered by dev7 | — covered by dev7 | ✅ 198 passed, 1 skipped |
 | 0.4.0.dev7 | ✅ 201 passed | ✅ 200 passed, 1 skipped | ✅ 199 passed, 2 skipped (205 s: per-tick memory reads, capped at 1 per second in dev8) | ✅ 198 passed, 3 skipped (207 s, same cause) | ✅ 200 passed, 1 skipped |
 
 Crash tests (`bash validation/acceptance.sh`): DEV ✅ a, a2, b, c, d, e on every version dev3 to dev7.
@@ -112,3 +112,30 @@ Crash tests (`bash validation/acceptance.sh`): DEV ✅ a, a2, b, c, d, e on ever
 |---|---|---|
 | `fit_heat_formula.py` | GN100 record trace, Dec 8 04:49 to Dec 10 12:10 (162,202 rows, 49 h) | hottest_c = 39.4 + 0.63 x GPU W + 1.79 x CPU-P W, warm-up 30 s; median error 1.8 C, 90 % within 5.7 C on held-out data; the current reading beats every look-ahead predictor on error |
 | `compare_alarms_traces.py` | 44 GN100 supervisor traces (199 running hours; 217 climbs past 90 C, 62 past 92 C), run on DEV and on GN100 with the same result | a 3 C margin warns of 74 % of climbs past 92 C at 1.9 false warnings per running hour; extending the trend does no better and warns falsely more often; about 1 climb in 4 is too fast for any temperature-only warning |
+
+## Matrix check (`bash validation/matrix_check.sh`, from 0.4.0.dev12)
+
+One script per machine, about 5 minutes, safe beside running work (own folders and lock under `/tmp/heatguard-matrix`; it guards only commands it starts). It covers every feature that needs no model server and prints a `RESULTS` block to paste here. The rows above marked ⬜ for R2, R3, R6, R7, R10, R11 and R12 are covered by M11, M12, M13, M8, M9, M6 and M14 to M18.
+
+| id | what it checks | GN100 | SPARK | THINKPAD | MAC | DEV |
+|---|---|---|---|---|---|---|
+| M1 | unit tests | ⬜ | ⬜ | ⬜ | ⬜ | ✅ 203 passed, 1 skipped |
+| M2 | crash tests a, a2, b, c, d, e | ⬜ | ⬜ | ⬜ | ⬜ | ✅ 6 of 6 |
+| M3 | `show --plain` | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
+| M4 | `probe`: platform recognised | ⬜ | ⬜ | ⬜ | ⬜ | ✅ generic |
+| M5 | `levels`: stop, hold, warning, ceiling, start cap | ⬜ | ⬜ | ⬜ | ⬜ | ✅ (none: observe only) |
+| M6 | `api.hottest_now()` | ⬜ | ⬜ | ⬜ | ⬜ | — no sensors |
+| M7 | `wait-cool` | ⬜ | ⬜ | ⬜ | ⬜ | — no sensors |
+| M8 | `estimate` (GB10 formula; others: none, by design) | ⬜ | ⬜ | ⬜ | ⬜ | ✅ none, exit 2 |
+| M9 | `mem-check` refuses 1000 GB (GB10; others: no limits, by design) | ⬜ | ⬜ | ⬜ | ⬜ | ✅ no limits, exit 2 |
+| M10 | `record` 15 s: rows, report, GPU slowdown seconds, what cannot be read | ⬜ | ⬜ | ⬜ | ⬜ | ✅ 17 rows |
+| M11 | `check-traces`: a 96.6 C spike stopped by the ceiling | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
+| M12 | real sensors, return mode: a command's own failure keeps its code, output saved | ⬜ | ⬜ | ⬜ | ⬜ | — no sensors |
+| M13 | real sensors: guarded run, `live.json`, report | ⬜ | ⬜ | ⬜ | ⬜ | — no sensors |
+| M14 | ceiling stop: exit 81 | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
+| M15 | 92 C held 3 s: exit 77 | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
+| M16 | no reading for 3 s: exit 78 | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
+| M17 | free memory below the floor: exit 80 | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
+| M18 | readings every 0.25 s within 10 C of the stop level | ⬜ | ⬜ | ⬜ | ⬜ | ✅ 0.25 s |
+
+Still needs a model server (`validation/gpu_kit.sh`, GB10 only): real thermal stops on a hot GPU with hardware-verified idle (features 5, 9 to 12c, 13 above) and the 0.25 s readings under real load. The user service (feature 7) needs a systemd user unit set up by hand.

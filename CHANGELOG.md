@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0.dev12 (2026-12-10)
+
+- `validation/matrix_check.sh`: every feature that needs no model server, on one machine, in about 5 minutes (unit tests, crash tests, reading commands, record and report, check-traces, a real-sensor guarded run with live.json, every stop path with its exit code 77, 78, 80, 81, and the 0.25 s readings). Safe beside running work. Prints a RESULTS block for the test matrix.
+
 ## 0.4.0.dev11 (2026-12-10)
 
 - Plain `heatguard` prints an overview of every command, grouped, with examples (it was an argparse error). Every command's `--help` has a one-line meaning and an example; `heatguard run` with no command says how to give one.

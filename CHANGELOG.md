@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0.dev8 (2026-12-10)
+
+- Fans, CPU throttle counters and memory are read at most once per second (real time): on the Mac each read starts `vm_stat`, and per-tick reads made the test suite take 3.5 minutes on the ThinkPad and the Mac. The memory floor still checks every second.
+- README and test matrix brought up to date for 0.4, with the Dec 10 results on all four machines.
+
 ## 0.4.0.dev7 (2026-12-10): for callers (A-LEMS 46.12)
 
 - The hard ceiling has its own exit code in return mode: 81, `ended_by: "hard_ceiling"` (before: 77 with `stop_reason: "hard_ceiling"`).

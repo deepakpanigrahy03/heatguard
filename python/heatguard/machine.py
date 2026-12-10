@@ -19,6 +19,7 @@ import sys
 from typing import Any, Dict, Optional
 
 GB = 1024.0 ** 3
+REFRESH_S = 1.0  # fans, counters and memory change slowly; a Mac read starts vm_stat
 
 
 def _read(path):
@@ -102,10 +103,16 @@ class MachineReader(object):
         self.hwmon_root = settings.get("hwmon_root", "/sys/class/hwmon")
         self.fans_on = settings.get("fans", "auto") != "none"
         self.last = {}  # type: Dict[str, Any]
+        self._at = None  # type: Optional[float]
 
     def read(self):
         # type: () -> Dict[str, Any]
-        """Never raises; missing values are None."""
+        """At most one hardware read per second (real time); in between, the last values. Never raises."""
+        import time
+        now = time.monotonic()
+        if self._at is not None and now - self._at < REFRESH_S:
+            return self.last
+        self._at = now
         out = {"fans": {}, "cpu_throttle_count": None, "mem_total_gb": None, "mem_available_gb": None}
         try:
             if self.fans_on:

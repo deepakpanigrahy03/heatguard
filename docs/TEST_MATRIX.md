@@ -86,7 +86,7 @@ Machines: GN100 (Acer Veriton GN100, GB10), SPARK (DGX Spark, GB10), THINKPAD (T
 | 0.4.0.dev4 | ✅ 179 passed | ⬜ | ⬜ | ⬜ | ✅ 179 passed |
 | 0.4.0.dev5 | ✅ 187 passed | ⬜ | ⬜ | ⬜ | ✅ 186 passed, 1 skipped |
 | 0.4.0.dev6 | ✅ 199 passed | ⬜ | ⬜ | ⬜ | ✅ 198 passed, 1 skipped |
-| 0.4.0.dev7 | ✅ 201 passed | ⬜ | ⬜ | ⬜ | ✅ 200 passed, 1 skipped |
+| 0.4.0.dev7 | ✅ 201 passed | ✅ 200 passed, 1 skipped | ✅ 199 passed, 2 skipped (205 s: per-tick memory reads, capped at 1 per second in dev8) | ✅ 198 passed, 3 skipped (207 s, same cause) | ✅ 200 passed, 1 skipped |
 
 Crash tests (`bash validation/acceptance.sh`): DEV ✅ a, a2, b, c, d, e on every version dev3 to dev7.
 
@@ -101,10 +101,11 @@ Crash tests (`bash validation/acceptance.sh`): DEV ✅ a, a2, b, c, d, e on ever
 | R6 | `live.json` written every reading | crash-test run | ⬜ | ⬜ | ⬜ | ⬜ | ✅ |
 | R7 | `estimate` with the fitted GB10 formula | `heatguard estimate --gpu-w 40 --cpu-w 12` | ✅ 86.03 C, not safe, exit 1 | ⬜ | — | — | ✅ |
 | R8 | GPU slowdown reasons and counters (driver 580.159.03) | `nvidia-smi` fields; `heatguard record` | ✅ counters read (0 s during a 15 s idle recording; 33.6 s SW and 2.2 s HW heat slowdown since driver start) | ⬜ | — | — | ✅ unit, from the GN100 answer |
-| R9 | session report, capabilities | `heatguard record --duration 20` | ✅ report written; fan "acpi_fan always reads 2"; lowest free memory 31.8 GB | ⬜ | ⬜ | ⬜ | ✅ |
+| R9 | session report, capabilities | `heatguard record --duration 20` | ✅ report written; fan "acpi_fan always reads 2"; lowest free memory 31.8 GB | ✅ same as GN100; lowest free 55.3 GB | ✅ fan readable; CPU throttle counters readable (0 events); lowest free 3.2 GB | ✅ 24 die probes, hottest 55.6 C; fan "needs SMC"; lowest free 5.4 GB | ✅ |
 | R10 | `mem-check` refuses an oversized model | `heatguard mem-check --weights-gb 70` | ✅ refused (65 GB limit), exit 1 | ⬜ | — | — | ✅ unit |
 | R11 | `api.hottest_now()` between runs | Python call | ✅ 57.5 C, zone0 | ⬜ | ⬜ | ⬜ | ✅ unit |
-| R12 | readings every 0.25 s near the stop level; memory floor stop (exit 80); ceiling exit 81; CPU throttle counters; fans | unit tests | ⬜ real load | ⬜ | ⬜ fan, throttle | ⬜ | ✅ unit |
+| R12 | readings every 0.25 s near the stop level; memory floor stop (exit 80); ceiling exit 81 | unit tests | ⬜ real load | ⬜ | ⬜ | ⬜ | ✅ unit |
+| R13 | fans and CPU throttle counters read on real hardware | `heatguard record` | — fan not readable (by design) | — | ✅ fan and throttle counters read | — fan needs SMC | — |
 
 ### Evidence runs (`analysis/`)
 | run | data | result |

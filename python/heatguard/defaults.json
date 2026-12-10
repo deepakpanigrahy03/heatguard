@@ -69,5 +69,8 @@
   "recovery_on_survivor": "stop",
   "after_heat_stop": "restart",
   "start_gate": true,
-  "workload_log": null
+  "workload_log": null,
+  "warn_margin_c": 3.0,
+  "warn_rearm_s": 60.0,
+  "forecast": null
 }

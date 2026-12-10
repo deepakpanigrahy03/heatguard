@@ -9,6 +9,9 @@
   heatguard show [--watch N] [--plain]      every sensor in a colour table with what it means (reads only)
   heatguard record [--out DIR] [--duration S]  write samples, PROCHOT and clock events and a summary,
                                             without supervising anything (safe beside any batch)
+  heatguard wait-cool --max-c C --hold-s S  exit 0 once the hottest sensor stayed at or below C for S s
+  heatguard live                            what a running heatguard sees now (live.json), as JSON
+  heatguard estimate --gpu-w W --cpu-w W    where this average power settles, and whether it is safe
 """
 
 import argparse
@@ -46,7 +49,8 @@ def _parser():
     """Shared options on every subcommand."""
     p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record", "wait-cool"):
+    for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record", "wait-cool",
+                 "live", "estimate"):
         sp = sub.add_parser(name)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -62,6 +66,13 @@ def _parser():
             sp.add_argument("--hold-s", type=float, required=True, help="for this many seconds without a break")
             sp.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
                             help="give up after SECONDS (exit 124); default: wait as long as needed")
+        if name == "live":
+            sp.add_argument("--max-age", type=float, default=5.0, metavar="SECONDS",
+                            help="older than this counts as not watching now (exit 1); default 5")
+        if name == "estimate":
+            sp.add_argument("--gpu-w", type=float, required=True, help="expected average GPU power, W")
+            sp.add_argument("--cpu-w", type=float, required=True, help="expected average CPU power, W")
+            sp.add_argument("--margin-c", type=float, default=None, help="safety margin in C (default 6)")
         if name == "record":
             sp.add_argument("--out", default=None, metavar="DIR",
                             help="folder for the files (default: <state_dir>/record)")
@@ -91,6 +102,26 @@ def cmd_wait_cool(settings, max_c, hold_s, timeout_s):
     if result["cool"]:
         return EXIT_COOL
     return EXIT_TIMED_OUT if result["reason"] == "timed out" else EXIT_CANCELLED
+
+
+def cmd_live(settings, max_age_s):
+    # type: (dict, float) -> int
+    """Print the freshest live view; exit 0 when fresh, 1 when stale or absent."""
+    from heatguard.api import live_status
+    view = live_status(settings, max_age_s)
+    _out(view if view is not None else {"fresh": False, "reason": "no heatguard run or record has written live.json"})
+    return EXIT_OK if view and view["fresh"] else EXIT_ERROR
+
+
+def cmd_estimate(settings, gpu_w, cpu_w, margin_c):
+    # type: (dict, float, float, Optional[float]) -> int
+    """Exit 0 safe, 1 too hot, 2 no formula for this platform."""
+    from heatguard.api import ESTIMATE_MARGIN_C, estimate
+    result = estimate(gpu_w, cpu_w, settings, ESTIMATE_MARGIN_C if margin_c is None else margin_c)
+    _out(result)
+    if not result["available"]:
+        return EXIT_REFUSED
+    return EXIT_OK if result["safe"] else EXIT_ERROR
 
 
 def cmd_check_traces(args):
@@ -314,7 +345,8 @@ def main(argv=None):
         logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen, from the very start
     overrides = list(args.set)
     named = any(o.startswith(("platform=", "sensor_source=")) for o in overrides)
-    if args.cmd in ("show", "probe", "record", "run", "baseline", "status", "resume", "cancel", "wait-cool") \
+    if args.cmd in ("show", "probe", "record", "run", "baseline", "status", "resume", "cancel", "wait-cool",
+                    "live", "estimate") \
             and not args.settings \
             and not named:
         overrides.insert(0, 'platform="auto"')  # reading needs no settings: recognise the machine
@@ -334,6 +366,10 @@ def main(argv=None):
             return cmd_baseline(settings)
         if args.cmd == "wait-cool":
             return cmd_wait_cool(settings, args.max_c, args.hold_s, args.timeout)
+        if args.cmd == "live":
+            return cmd_live(settings, args.max_age)
+        if args.cmd == "estimate":
+            return cmd_estimate(settings, args.gpu_w, args.cpu_w, args.margin_c)
         if args.cmd == "record":
             return cmd_record(settings, args.out, args.duration)
         if args.cmd == "show":

@@ -77,6 +77,14 @@
     ]
   },
   "values": {
+    "forecast": {
+      "value": {"a_c": 39.41, "r_gpu_c_per_w": 0.629, "r_cpu_c_per_w": 1.788, "tau_s": 30.0, "horizon_s": 20.0,
+                "cpu_energy_counter": "cpu_p"},
+      "provenance": "measured",
+      "reason": "hottest_c = a + R_gpu x GPU W + R_cpu x CPU-P W, warm-up 30 s, fitted on Dec 8 04:49 to Dec 9 17:43 and checked on the rest of the record trace (median error 1.8 C, 90 % within 5.7 C; the reverse split gave R_gpu 0.60, R_cpu 1.48); used only for the watch-only forecast and heatguard estimate",
+      "date": "2026-12-10",
+      "source": "analysis/fit_heat_formula.py on samples_record-a0bbf136b608 (GN100)"
+    },
     "stop_c": {
       "value": 92.0,
       "provenance": "inferred",

@@ -41,6 +41,8 @@ One JSON object per line. Lines are appended and flushed at once and never rewri
 | `transition` | every state change | `from_state`, `to_state`, `reason`. States: WAIT_START, RUNNING, STOPPING, VERIFY_IDLE, COOLING, PAUSED_ALERT, CANCELLED, DONE |
 | `stop_rule` / `rate_rule` / `prochot_stop` / `component_limit` | what started a stop | the deciding `sensor`, `label`, `value_c`; levels; `stop_rule` has `rule`: `hold` (held at or above the stop level) or `ceiling` (the hard ceiling, at once) (0.4.0) |
 | `over_stop_level` | every reading at or above the stop level while work runs (0.4.0) | `held_s` (time since the first such reading; a missing reading does not reset it), `count`, `hold_s`, deciding sensor |
+| `near_stop_level` | the deciding reading reached `stop_c - warn_margin_c` (default 3 C below); once, re-armed after `warn_rearm_s` below (0.4.0.dev4) | `hottest_c`, `sensor`, `warn_c`, `stop_c`, `state`, `action`: always `none` (a warning only) |
+| `forecast_alarm` | watch-only: the power forecast reaches the stop level within `horizon_s` while the reading is below the warning level; at most one per 30 s (0.4.0.dev4) | `hottest_c`, `sensor`, `forecast_c`, `horizon_s`, `stop_c`, `gpu_w`, `cpu_w`, `state`, `action`: `none (watch only)` |
 | `start_rule_met` / `resume_rule_met` | start or resume allowed | level, deciding sensor |
 | `floor_measured` | loaded-idle floor | `outcome` ok / too_high / not_stable, values |
 | `idle_result` | after a stop | `verified` true/false, `note` |
@@ -73,6 +75,21 @@ One row per tick (`tick_s`, default 1 s). The header row is the authority on whi
 ## run_result.json (heatguard run, from 0.4.0)
 
 Written when a run ends by itself (not on cancel): `ended_by` (`workload_done`, `workload_failed`, `heat_stop`, `heat_stop_idle_unverified`, `sensor_loss`), `exit_code` (what `heatguard run` returned: the command's own code, or 77 heat stop, 78 sensor loss, 79 heat stop with idle unverified), `workload_exit_code`, `signal` (e.g. `SIGKILL`), `last_lines` (the command's last 20 output lines), `stop_reason` and the deciding sensor for a heat stop, `watchdog_id`, `session_id`, `wall`, `format`. The same fields are in the `run_ended` event. The command's own output is in `workload_output.log` (setting `workload_log`), appended, never overwritten.
+
+## live.json and heatguard.api (any program, from 0.4.0.dev4)
+
+While `heatguard run` or `heatguard record` runs, it rewrites a small JSON file on every reading, in the run folder (`run_dir`, memory-backed): `live.json` for `run`, `live_record.json` for `record`. Fields: `wall`, `state`, `hottest_c`, `hottest_sensor`, `stop_c`, `hard_ceiling_c`, `warn_c`, `near_stop` (true from the warning until re-armed), `forecast_c` and `forecast_horizon_s` (null without a fitted formula or CPU power), `gpu_w`, `cpu_w`, `role`, `pid`, `heatguard_version`, `format`. Each write is atomic, so a reader never sees half a file.
+
+Any program can read it without importing heatguard, or use the Python interface, which only reads:
+
+```python
+from heatguard import api
+view = api.live_status()            # freshest view with "age_s" and "fresh" (False when older than 5 s); None if absent
+api.wait_until_cool(max_c=58, hold_s=30)
+api.estimate(gpu_w=40, cpu_w=12)    # {"settled_c", "safe", "margin_c", "stop_c", "formula", ...}
+```
+
+Command line: `heatguard live` (exit 0 fresh, 1 stale or absent), `heatguard wait-cool`, `heatguard estimate --gpu-w W --cpu-w W [--margin-c C]` (exit 0 safe, 1 too hot, 2 no formula for this platform). The estimate is where an average power settles: `a + R_gpu x GPU W + R_cpu x CPU W`, safe when that plus the margin (default 6 C) stays below `stop_c`. Only GB10 has a fitted formula (setting `forecast`, from `analysis/fit_heat_formula.py`).
 
 ## summary JSON
 

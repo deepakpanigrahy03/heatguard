@@ -29,6 +29,7 @@ POSITIVE_KEYS = (
     "scope_ready_timeout_s", "keeper_stale_s", "keeper_poll_s", "heartbeat_stale_s",
     "floor_window_s", "floor_max_slope_c_per_min", "floor_timeout_s", "rate_window_s",
     "idle_hold_s", "idle_timeout_s", "gpu_query_timeout_s", "engine_check_timeout_s", "alias_tolerance_c",
+    "warn_margin_c", "warn_rearm_s",
 )
 NON_NEGATIVE_KEYS = ("clock_check_util_pct", "floor_settle_s", "floor_margin_c", "component_margin_c",
                      "idle_power_band_w", "idle_util_max_pct")
@@ -184,6 +185,7 @@ def validate(s):
     if s["after_heat_stop"] not in ("restart", "return"):
         raise SettingsError("after_heat_stop must be 'restart' (cool and restart here) or 'return' (end; the caller "
                             "cools and restarts)")
+    _check_forecast(s.get("forecast"))
     if s["hard_ceiling_c"] is not None and not s["hard_ceiling_c"] > s["stop_c"]:
         raise SettingsError("need hard_ceiling_c > stop_c (the ceiling stops at once, above the held stop level)")
     if s["start_mode"] == "fixed" and not s["start_max_c"] <= s["resume_max_c"] < s["stop_c"]:
@@ -194,6 +196,21 @@ def validate(s):
     # The keeper must not mistake one slow watchdog tick for a dead watchdog.
     if s["keeper_stale_s"] <= s["tick_s"]:
         raise SettingsError("keeper_stale_s must be longer than tick_s")
+
+
+def _check_forecast(f):
+    # type: (Any) -> None
+    """forecast: null, or the fitted formula with every key (heatguard.insight.FORECAST_KEYS)."""
+    if f is None:
+        return
+    from heatguard.insight import FORECAST_KEYS
+    if not isinstance(f, dict) or sorted(f) != sorted(FORECAST_KEYS):
+        raise SettingsError("forecast must be null or have exactly the keys %s" % ", ".join(FORECAST_KEYS))
+    for key in FORECAST_KEYS[:-1]:
+        if not isinstance(f[key], (int, float)) or isinstance(f[key], bool):
+            raise SettingsError("forecast.%s must be a number" % key)
+    if f["tau_s"] <= 0 or f["horizon_s"] <= 0:
+        raise SettingsError("forecast.tau_s and forecast.horizon_s must be positive")
 
 
 def _check_numbers(s):

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0.dev4 (2026-12-10): phase 2, a live watch any program can ask
+
+- `live.json` (run) and `live_record.json` (record), rewritten on every reading in the run folder; `heatguard live`; `heatguard.api` with `live_status()`, `wait_until_cool()` and `estimate()` as the stable Python interface for any program.
+- Warning 3 C below the stop level (`warn_margin_c`, `warn_rearm_s`): event `near_stop_level`, `near_stop` in live.json. A warning only; the stop rules are unchanged.
+- Power forecast, watch only (setting `forecast`; GB10 fitted from the record trace): event `forecast_alarm` when GPU and CPU power say the stop level comes within 20 s while the reading is still below the warning level. Never acts.
+- `heatguard estimate --gpu-w W --cpu-w W`: where an average power settles, and whether settled + 6 C stays below the stop level.
+- `analysis/`: `fit_heat_formula.py` (the formula and the look-ahead test, record trace) and `compare_alarms_traces.py` (warning methods on the supervisor traces: 217 climbs past 90 C, 62 past 92 C, 199 running hours; a 3 C margin warns of 74 % of climbs past 92 C at about 2 false warnings per running hour, the temperature trend does no better).
+
 ## 0.4.0.dev3 (2026-12-10)
 
 heatguard guards the machine; the caller decides what to run (A-LEMS from E3 on):

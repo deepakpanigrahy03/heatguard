@@ -127,6 +127,20 @@ A command could itself exit with 77, 78 or 79, so `run_result.json` in the state
 
 With the default `after_heat_stop: "restart"`, heatguard itself waits for the resume level and restarts the command, as before.
 
+### Live view, warning and estimate (0.4.0.dev4)
+heatguard is a live watch that any program can ask:
+
+```bash
+heatguard live                          # what the running heatguard sees now, as JSON (exit 1 if not watching)
+heatguard estimate --gpu-w 40 --cpu-w 12   # where this average power settles, and whether that is safe
+```
+
+From Python: `from heatguard import api`, then `api.live_status()`, `api.wait_until_cool(...)`, `api.estimate(...)` (docs/INTERFACE.md).
+
+- **Warning 3 C below the stop level** (`warn_margin_c`, default 3; null turns it off): heatguard writes `near_stop_level` and sets `near_stop` in `live.json`. It never touches the running command: the stop stays at the stop level and the hard ceiling. The caller may act on the warning, for example wait longer before its next job. On 199 running hours of GN100 traces, a 3 C warning came before 74 % of climbs past 92 C, with about 2 false warnings per running hour; extending the temperature trend did no better and warned falsely more often (`analysis/compare_alarms_traces.py`).
+- **Power forecast, watch only** (GB10): power rises before temperature, so heatguard forecasts the hottest reading 20 s ahead from GPU and CPU power and writes `forecast_alarm` when it reaches the stop level early. It acts on nothing yet: about one climb in four past 92 C is too fast for any temperature-based warning, and the recorded alarms will show whether power sees those in time.
+- **Estimate before starting:** `heatguard estimate` uses the same fitted formula (GB10: 39.4 + 0.63 x GPU W + 1.79 x CPU W; 90 % of errors within 5 to 7 C, so the default margin is 6 C). It only answers; the caller decides.
+
 ### The stop rule (0.4.0)
 - **Hard ceiling** (`hard_ceiling_c`; GB10 95 C, x86 the CPU's limit minus 5 C, Mac 100 C): one reading at or above it stops the work at once.
 - **Held stop level** (`stop_c`, `stop_hits`): readings at or above the stop level for `(stop_hits - 1) x tick_s` seconds by the clock. A missing reading neither resets nor counts, so a gap can no longer hide heat; a reading below the level resets.

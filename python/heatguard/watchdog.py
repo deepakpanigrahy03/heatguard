@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from heatguard.events import FORMAT, EventLog
 from heatguard.heartbeat import HeartbeatWriter, boot_id
 from heatguard.idle import IdleVerifier
+from heatguard.insight import Insight
 from heatguard.lock import InstanceLock
 from heatguard.policy import FloorMeter, RateRule, components_at_limit, guarded_summary
 from heatguard.rules import Escalation, HoldTimer, SensorMonitor, StopCounter
@@ -45,6 +46,7 @@ def file_paths(settings):
         "heartbeat": os.path.join(rd, "heartbeat.json"), "request": os.path.join(rd, "request.json"),
         "lock": settings["lock_path"], "result": os.path.join(sd, "run_result.json"),
         "workload_log": settings.get("workload_log") or os.path.join(sd, "workload_output.log"),
+        "live": os.path.join(rd, "live.json"),
     }
 
 
@@ -146,6 +148,7 @@ class Watchdog(object):
         if incomplete:
             self.session_id = previous.get("session_id") or self.session_id
         self.events = EventLog(self.paths["events"], self.id, self.session_id, self.clock)
+        self.insight = Insight(self.s, self.events, self.paths["live"], "run")
         if hasattr(self.launcher, "output_path"):  # the workload's own output, appended, never overwritten
             self.launcher.output_path = self.paths["workload_log"]
         self.signals = SignalTracker(self.events, self.s)
@@ -300,6 +303,8 @@ class Watchdog(object):
         self.hottest = hottest if hottest is not None and not lost else None
         self._check_extras(readings or [])
         self._record(readings)
+        self.insight.update(self.clock.wall(), self.state.value if self.state else "", self.hottest,
+                            getattr(self.sensors, "gpu_last", None), getattr(self.sensors, "extras_last", None) or {})
         return self.hottest.temp_c if self.hottest is not None else None
 
     def _decider(self):

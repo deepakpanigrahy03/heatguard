@@ -1,5 +1,15 @@
 # Changelog
 
+Versions from 1.0.0 follow MAJOR.MINOR.PATCH: a PATCH release (1.0.1) only fixes bugs, a MINOR release (1.1.0) adds features and keeps everything working as before, a MAJOR release (2.0.0) is the only one that may change how something works. The 0.4.0.devN entries below are the builds that led to 1.0.0.
+
+## 1.0.0 (2026-12-10): first stable release
+
+Everything in 0.4.0.dev2 to dev14, below, as one release: hard ceiling and clock-counted hold; faster readings near the limit; return mode with exit codes 77 to 82 and `run_result.json`; `wait-cool`, `live`, `levels`, `estimate`, `mem-check`, `report`, `check-traces`; `heatguard.api` (`live_status`, `wait_until_cool`, `hottest_now`, `levels`, `estimate`, `memory_check`); the 3 C warning and the watch-only power forecast; GPU slowdowns labelled power or heat with exact seconds; kernel CPU throttle counters, fans, the memory guard and one report per session. GB10 stops at 92 C held 3 s or at once at 95 C. Tested on the GN100, DGX Spark, ThinkPad 20TD and Mac mini M4 (`validation/matrix_check.sh`: 72 of 72 checks passed).
+
+`api.levels()` / `heatguard levels` also say whether the platform profile is provisional and whether `heatguard run` would protect or refuse on this machine with these settings (`validation_status`, `provisional`, `allow_provisional`, `would_protect`, `refusal`), so a caller can check before a run.
+
+The commands, exit codes, files and `heatguard.api` functions documented in docs/INTERFACE.md are stable from this version: within 1.x they gain fields, never lose or rename them.
+
 ## 0.4.0.dev14 (2026-12-10)
 
 - Test matrix: the matrix check passed 72 of 72 on the GN100, DGX Spark, ThinkPad 20TD and Mac mini M4 (dev13); every box it covers is filled; what is left needs a model server or a hand-made systemd service, and says so.

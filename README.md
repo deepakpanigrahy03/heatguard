@@ -97,7 +97,8 @@ heatguard is not on PyPI yet. From a clone:
 git clone https://github.com/deepakpanigrahy03/heatguard
 cd heatguard
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e '.[test]' -e packages/heatguard-gb10   # core + your platform: gb10, x86 or mac
+pip install heatguard heatguard-gb10                 # from PyPI: core + your platform (gb10, x86 or mac)
+pip install -e '.[test]' -e packages/heatguard-gb10   # or from this clone, with the tests
 # Intel x86 Linux: -e packages/heatguard-x86     macOS (Apple Silicon): -e packages/heatguard-mac
 python -m pytest                      # no hardware needed, about 15 seconds
 bash validation/acceptance.sh         # the crash tests on this machine, about 3 minutes, no GPU
@@ -174,7 +175,7 @@ Examples: [examples/acceptance.json](examples/acceptance.json) (a temperature in
 | `workload_output.log` | `state_dir` | the command's own output, appended, never overwritten |
 | `samples_*.csv`, `summary_*.json`, `report_*.txt` | `state_dir` | every sensor every reading; peaks and totals; the session report |
 
-## 🧪 Platforms and status (0.4.0)
+## 🧪 Platforms and status (1.0.0)
 
 Install and use per platform: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 

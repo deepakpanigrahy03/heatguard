@@ -63,7 +63,9 @@ def levels(settings=None):
     # type: (Optional[Dict[str, Any]]) -> Dict[str, Any]
     """This machine's safety levels and where each comes from, at any time (no run needed).
 
-    {"platform", "stop_c", "warn_c", "hard_ceiling_c", "start_cap_c", ..., "provenance": {key: source}}.
+    {"platform", "stop_c", "warn_c", "hard_ceiling_c", "start_cap_c", ..., "provenance": {key: source},
+    "validation_status", "provisional", "allow_provisional", "would_protect", "refusal"}.
+    would_protect and refusal give the same answer `heatguard run` would give at its start.
     start_cap_c is the hottest start heatguard itself would allow (fixed mode: start_max_c);
     a caller may use a stricter start gate, never a looser one. On x86 the levels come from the
     CPU's own published limit when it can be read.
@@ -74,10 +76,27 @@ def levels(settings=None):
         else round(s["stop_c"] - s["warn_margin_c"], 2)
     if out["start_mode"] == "fixed":
         out["start_cap_c"] = s.get("start_max_c")
-    out["platform"] = (s.get("_profile") or {}).get("platform")
+    profile = s.get("_profile") or {}
+    out["platform"] = profile.get("platform")
+    out["validation_status"] = profile.get("validation_status")  # validated / provisional / observe-only
+    out["provisional"] = profile.get("validation_status") == "provisional"
+    out["allow_provisional"] = bool(s.get("allow_provisional"))
+    out["refusal"] = _refusal(s)  # why `heatguard run` would refuse here, or None when it would protect
+    out["would_protect"] = out["refusal"] is None
     prov = s.get("_provenance") or {}
     out["provenance"] = {k: prov.get(k, "default") for k in LEVEL_KEYS if k in prov or s.get(k) is not None}
     return out
+
+
+def _refusal(s):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """The same check `heatguard run` makes before it starts; reads the sensors once."""
+    from heatguard.parts import build_sensors, protection_refusal
+    try:
+        sensors, _ = build_sensors(s)
+        return protection_refusal(s, sensors)
+    except Exception as e:  # unreadable is a refusal, never a pass
+        return "sensors not readable: %s" % e
 
 
 def hottest_now(settings=None):

@@ -155,3 +155,20 @@ def test_run_without_a_command_says_how(tmp_path, capsys):
     from conftest import make_settings
     assert cmd_run(make_settings(tmp_path), []) == 2
     assert "heatguard run -- python train.py" in capsys.readouterr().err
+
+
+def test_levels_say_whether_run_would_protect(tmp_path):
+    from conftest import make_settings
+    lv = api.levels(make_settings(tmp_path))
+    assert lv["would_protect"] is True and lv["refusal"] is None  # an operator-named source protects
+    s = dict(make_settings(tmp_path), sensor_source=None,
+             _profile={"platform": "gb10", "validation_status": "provisional", "chip_sensors": {}},
+             allow_provisional=False)
+    from heatguard import parts
+    orig = parts.build_sensors
+    parts.build_sensors = lambda settings: (object(), None)
+    try:
+        lv = api.levels(s)
+    finally:
+        parts.build_sensors = orig
+    assert lv["provisional"] is True and lv["would_protect"] is False and "provisional" in lv["refusal"]

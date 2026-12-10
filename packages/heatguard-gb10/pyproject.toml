@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heatguard-gb10"
-version = "0.4.0.dev2"
+version = "0.4.0.dev3"
 description = "NVIDIA GB10 platform for heatguard: sensors and profile for DGX Spark, Acer GN100 and other GB10 systems"
 readme = "README.md"
 license = "MIT"
@@ -13,7 +13,7 @@ authors = [
   {name = "Deepak Panigrahy", email = "deepakp@tamu.edu"},
   {name = "Sirisha Kota"},
 ]
-dependencies = ["heatguard>=0.4.0.dev2"]
+dependencies = ["heatguard>=0.4.0.dev3"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Operating System :: POSIX :: Linux",

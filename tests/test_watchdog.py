@@ -193,12 +193,19 @@ def test_workload_completes_done(rig):
     assert rig.dog.state is State.DONE
 
 
-def test_workload_failure_pauses(rig):
+def test_workload_failure_ends_with_its_own_code_and_last_lines(rig):
+    # heatguard records how the workload ended and hands back; rerunning is the caller's decision
     started(rig)
     rig.until(State.RUNNING)
-    rig.launcher.finish(rig.dog.handle.leader_pid, 1)
+    with open(rig.dog.paths["workload_log"], "w") as f:
+        f.write("step 1 ok\nTraceback: boom\n")
+    rig.launcher.finish(rig.dog.handle.leader_pid, 137)  # killed by SIGKILL (128 + 9)
     rig.run_for(1)
-    assert rig.dog.state is State.PAUSED_ALERT and rig.dog.pause_reason == "workload_failed"
+    assert rig.dog.state is State.DONE and rig.dog.ended_by == "workload_failed" and rig.dog.exit_code == 137
+    ev = [e for e in rig.events() if e["kind"] == "workload_exited"][0]
+    assert ev["signal"] == "SIGKILL" and ev["last_lines"] == ["step 1 ok", "Traceback: boom"]
+    result = json.load(open(rig.dog.paths["result"]))
+    assert result["ended_by"] == "workload_failed" and result["exit_code"] == 137
 
 
 def test_cancel_stops_workload_first(rig):
@@ -247,3 +254,49 @@ def test_hard_ceiling_stops_at_once_and_readings_over_the_level_are_logged(tmp_p
     kinds = [e for e in rig.events() if e["kind"] in ("over_stop_level", "stop_rule")]
     assert [e for e in kinds if e["kind"] == "stop_rule"][0]["rule"] == "ceiling"
     assert sum(1 for e in kinds if e["kind"] == "over_stop_level") >= 2
+
+
+
+def test_return_mode_ends_after_a_heat_stop_with_its_own_code(tmp_path):
+    from conftest import Rig
+    from heatguard.watchdog import EXIT_HEAT_STOP
+    rig = Rig(tmp_path, after_heat_stop="return", start_gate=False, test_mode=True)  # test mode accepts idle
+    rig.dog.start()
+    rig.until(State.RUNNING)  # no start gate: starts at once
+    assert [e for e in rig.events() if e["kind"] == "start_rule_met"][0]["gate"] == "caller"
+    rig.sensors.temp_c = 96.0
+    rig.until(State.DONE, limit=60)
+    assert rig.dog.ended_by == "heat_stop" and rig.dog.exit_code == EXIT_HEAT_STOP
+    result = json.load(open(rig.dog.paths["result"]))
+    assert result["stop_reason"] == "hard_ceiling" or result["stop_reason"] == "over_temperature"
+    assert rig.launcher.terminated  # the workload was stopped before the run ended
+
+
+def test_return_mode_sensor_loss_has_its_own_code(tmp_path):
+    from conftest import Rig
+    from heatguard.watchdog import EXIT_SENSOR_LOSS
+    rig = Rig(tmp_path, after_heat_stop="return", start_gate=False)
+    rig.dog.start()
+    rig.until(State.RUNNING)
+    rig.sensors.temp_c = None
+    rig.until(State.DONE, limit=60)
+    assert rig.dog.ended_by == "sensor_loss" and rig.dog.exit_code == EXIT_SENSOR_LOSS
+
+
+def test_after_heat_stop_value_is_checked(tmp_path):
+    from conftest import make_settings
+    from heatguard.settings import SettingsError
+    with pytest.raises(SettingsError):
+        make_settings(tmp_path, after_heat_stop="sometimes")
+
+
+
+def test_return_mode_says_when_idle_was_not_verified(tmp_path):
+    from conftest import Rig
+    from heatguard.watchdog import EXIT_HEAT_STOP_UNVERIFIED
+    rig = Rig(tmp_path, after_heat_stop="return", start_gate=False)  # the stand-in idle check never confirms
+    rig.dog.start()
+    rig.until(State.RUNNING)
+    rig.sensors.temp_c = 96.0
+    rig.until(State.DONE, limit=60)
+    assert rig.dog.ended_by == "heat_stop_idle_unverified" and rig.dog.exit_code == EXIT_HEAT_STOP_UNVERIFIED

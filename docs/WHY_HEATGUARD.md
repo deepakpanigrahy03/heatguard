@@ -1,4 +1,16 @@
-# Why heatguard: common approaches and how heatguard relates
+# Why heatguard
+
+## How heatguard was born
+
+It started with a simple problem: nothing would finish. A batch started at night, and by morning the machine had switched itself off.
+
+1. **A guard on the GPU.** The GB10 reports a GPU limit of 97 C, so we stopped work at 92 C on the GPU. It did not help: with the GPU at 78 C, other parts of the chip (the CPU clusters) reached 95 C, and the machine switched off again.
+2. **A guard on every sensor.** The machine stayed on, but the batch hardly ran: goals started at about 75 C and had almost no time before the guard stopped them.
+3. **A machine that would not cool.** Even fully idle, the chip never went below 62 C, where it used to idle at 47 to 48 C. Two causes came up: firmware issues that can worsen thermal management (Acer has supplied an update), and a front air intake clogged with dust. Right after cleaning, idle dropped to 47 C.
+4. **A start level.** With the model loaded in vLLM, idle rose to about 52 C, so a batch started only once the chip was back at 53 C. Runs got a proper window, and the cooling time could be measured.
+5. **A start level that moves.** The SGLang serving engine keeps the CPU busy preparing the next batch while the GPU works, which saves energy but kept the loaded idle near 70 C. The batch waited all night for 53 C and never started. So the start level became dynamic, measured from the machine's own loaded idle.
+
+heatguard grew out of these problems. It now runs on four kinds of machine, and it is gaining prediction (a simple linear formula) to decide when to start and when to stop.
 
 A long GPU job on a small desktop machine (a GB10 box such as the DGX Spark or the Acer GN100) can heat the chip up to the point where the hardware protects itself. This page lists the usual ways people handle that, what each one does well, and where heatguard fits. They are complements more than alternatives: heatguard reads the same sensors, and works alongside the tools below.
 

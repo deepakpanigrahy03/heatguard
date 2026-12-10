@@ -6,6 +6,8 @@ processes; the boot id guards against a file left over from before a reboot.
 """
 
 import os
+import subprocess
+import sys
 from typing import Any, Dict, NamedTuple, Optional
 
 from heatguard.statefile import StateFileError, atomic_write_json, read_json
@@ -15,12 +17,23 @@ BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
 def boot_id():
     # type: () -> Optional[str]
-    """This boot's id on Linux; None elsewhere (then boot checks are skipped)."""
+    """This boot's id: Linux /proc boot_id; macOS kern.bootsessionuuid; None elsewhere (checks skipped).
+
+    Process ids from before a reboot mean nothing now, so the watchdog never signals them.
+    """
     try:
         with open(BOOT_ID_PATH, "r") as f:
             return f.read().strip()
     except OSError:
-        return None
+        pass
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(["sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True,
+                                 timeout=5).stdout.strip()
+            return out or None
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return None
 
 
 class HeartbeatStatus(NamedTuple):

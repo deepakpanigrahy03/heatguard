@@ -62,6 +62,8 @@ bash validation/acceptance.sh     # from a clone, Linux: crash tests, about 3 mi
 | `heatguard run --set allow_provisional=true -- <your command>` | runs the command under the watchdog: stops it at the stop level, confirms idle, cools, restarts |
 | `heatguard status` / `resume` / `cancel` | the state of a running watchdog; carry on after a pause; stop |
 | `heatguard probe` | the guarded set and where every setting comes from, as JSON |
+| `heatguard wait-cool --max-c 58 --hold-s 30` | returns once the machine is cool enough (for a caller that gates its own starts) |
+| `heatguard check-traces <folder>` | checks recorded traces against the stop rule, with no hardware |
 
 A protected run, step by step:
 1. **Start:** heatguard waits until the hottest deciding sensor is at or below the start level for the hold time, then starts your command.

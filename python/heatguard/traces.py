@@ -1,10 +1,10 @@
-"""`heatguard replay`: run recorded sensor traces through heatguard's stop rule, no hardware.
+"""`heatguard check-traces`: check recorded sensor traces against heatguard's stop rule, no hardware.
 
 Reads heatguard's own samples CSV (`wall`, `hottest_c`, `state`) and the A-LEMS thermal
 supervisor's sensors CSV (`time`, `hottest_c`, `batch_running`), one row per second.
 
 A trace records what really happened, so after a stop the real heat curve is not known: a
-replay cannot say how the machine would have cooled. The replay therefore judges each
+check cannot say how the machine would have cooled. It therefore judges each
 *episode* (a stretch of time with the hottest sensor at or above the stop level while work
 ran) and answers, for each: would heatguard's rule have stopped it, and when; would the
 rule recorded with the trace (consecutive rows, as the supervisor counted) have stopped
@@ -178,7 +178,7 @@ def report(results, stop_c, hits, tick_s, ceiling_c):
     # type: (List[Dict[str, Any]], float, int, float, Optional[float]) -> str
     """Plain text: the rule, totals, then every episode with the three verdicts."""
     hold = max(0.0, (hits - 1) * tick_s)
-    lines = ["heatguard replay: stop %.1f C held %.0f s (%d readings at %.0f s), hard ceiling %s"
+    lines = ["heatguard check-traces: stop %.1f C held %.0f s (%d readings at %.0f s), hard ceiling %s"
              % (stop_c, hold, hits, tick_s, "none" if ceiling_c is None else "%.1f C" % ceiling_c), ""]
     eps = [(r, e) for r in results for e in r["episodes"]]
     total_h = sum(r.get("hours", 0) for r in results)

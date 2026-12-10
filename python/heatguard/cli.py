@@ -46,7 +46,7 @@ def _parser():
     """Shared options on every subcommand."""
     p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record"):
+    for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record", "wait-cool"):
         sp = sub.add_parser(name)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -57,12 +57,17 @@ def _parser():
                             help="refresh every SECONDS until Ctrl+C, like watch nvidia-smi")
             sp.add_argument("--plain", action="store_true",
                             help="plain text, no colour (also when piped or NO_COLOR is set)")
+        if name == "wait-cool":
+            sp.add_argument("--max-c", type=float, required=True, help="cool means at or below this temperature")
+            sp.add_argument("--hold-s", type=float, required=True, help="for this many seconds without a break")
+            sp.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
+                            help="give up after SECONDS (exit 124); default: wait as long as needed")
         if name == "record":
             sp.add_argument("--out", default=None, metavar="DIR",
                             help="folder for the files (default: <state_dir>/record)")
             sp.add_argument("--duration", type=float, default=None, metavar="SECONDS",
                             help="stop after SECONDS (default: until Ctrl+C or SIGTERM)")
-    rp = sub.add_parser("replay", help="run recorded traces through the stop rule (no hardware)")
+    rp = sub.add_parser("check-traces", help="check recorded traces against the stop rule (no hardware)")
     rp.add_argument("paths", nargs="+", help="trace CSV files or folders (heatguard samples, supervisor sensors)")
     rp.add_argument("--stop-c", type=float, default=92.0, help="stop level (default 92)")
     rp.add_argument("--hits", type=int, default=2, help="readings held at or above it (default 2)")
@@ -72,14 +77,34 @@ def _parser():
     return p
 
 
-def cmd_replay(args):
+def cmd_wait_cool(settings, max_c, hold_s, timeout_s):
+    # type: (dict, float, float, Optional[float]) -> int
+    """Exit 0 once cool (JSON result on stdout); 124 on timeout; 3 when interrupted."""
+    from heatguard.cool import EXIT_COOL, EXIT_TIMED_OUT, wait_until_cool
+    sensors, _ = build_sensors(settings)
+    stop = {"now": False}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.__setitem__("now", True))
+    result = wait_until_cool(sensors, SystemClock(), max_c, hold_s, timeout_s, settings["tick_s"],
+                             settings["log_every_s"], stop=lambda: stop["now"])
+    _out(result)
+    if result["cool"]:
+        return EXIT_COOL
+    return EXIT_TIMED_OUT if result["reason"] == "timed out" else EXIT_CANCELLED
+
+
+def cmd_check_traces(args):
     # type: (argparse.Namespace) -> int
-    """Replay traces through the stop rule; print the report (or JSON)."""
-    from heatguard.replay import expand, replay_file, report
+    """Check recorded traces against the stop rule; print the report (or JSON)."""
+    from heatguard.traces import expand, replay_file, report
     ceiling = None if str(args.ceiling).lower() == "none" else float(args.ceiling)
+    missing = [p for p in args.paths if not os.path.exists(p)]
+    if missing:
+        logger.error("not found: %s", ", ".join(missing))
+        return EXIT_REFUSED
     files = expand(args.paths)
     if not files:
-        logger.error("no trace files found in %s", args.paths)
+        logger.error("no trace files (*_sensors.csv or samples_*.csv) in %s", ", ".join(args.paths))
         return EXIT_REFUSED
     results = [replay_file(f, args.stop_c, args.hits, args.tick_s, ceiling) for f in files]
     if args.json:
@@ -124,6 +149,9 @@ def cmd_run(settings, command):
                 launcher.supervision, settings["test_mode"])
     dog.start()
     final = dog.run()
+    if final is State.DONE and dog.exit_code is not None:
+        logger.info("run ended: %s (exit code %d); details in %s", dog.ended_by, dog.exit_code, dog.paths["result"])
+        return dog.exit_code
     return EXIT_OK if final is State.DONE else EXIT_CANCELLED
 
 
@@ -280,13 +308,14 @@ def main(argv=None):
     """Entry point for the heatguard command."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
-    if args.cmd == "replay":
-        return cmd_replay(args)  # no machine, no settings: traces only
+    if args.cmd == "check-traces":
+        return cmd_check_traces(args)  # no machine, no settings: traces only
     if args.cmd == "show":
         logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen, from the very start
     overrides = list(args.set)
     named = any(o.startswith(("platform=", "sensor_source=")) for o in overrides)
-    if args.cmd in ("show", "probe", "record", "run", "baseline", "status", "resume", "cancel") and not args.settings \
+    if args.cmd in ("show", "probe", "record", "run", "baseline", "status", "resume", "cancel", "wait-cool") \
+            and not args.settings \
             and not named:
         overrides.insert(0, 'platform="auto"')  # reading needs no settings: recognise the machine
     try:
@@ -303,6 +332,8 @@ def main(argv=None):
             return cmd_probe(settings)
         if args.cmd == "baseline":
             return cmd_baseline(settings)
+        if args.cmd == "wait-cool":
+            return cmd_wait_cool(settings, args.max_c, args.hold_s, args.timeout)
         if args.cmd == "record":
             return cmd_record(settings, args.out, args.duration)
         if args.cmd == "show":

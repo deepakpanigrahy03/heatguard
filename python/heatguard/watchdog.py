@@ -43,8 +43,38 @@ def file_paths(settings):
         "state": os.path.join(sd, "state.json"), "events": os.path.join(sd, "events.jsonl"),
         "keeper_events": os.path.join(sd, "keeper_events.jsonl"),
         "heartbeat": os.path.join(rd, "heartbeat.json"), "request": os.path.join(rd, "request.json"),
-        "lock": settings["lock_path"],
+        "lock": settings["lock_path"], "result": os.path.join(sd, "run_result.json"),
+        "workload_log": settings.get("workload_log") or os.path.join(sd, "workload_output.log"),
     }
+
+
+# Why a run ended, and the exit code `heatguard run` returns for it (docs/INTERFACE.md).
+# A workload that ends by itself returns its own code; run_result.json is authoritative.
+EXIT_HEAT_STOP, EXIT_SENSOR_LOSS, EXIT_HEAT_STOP_UNVERIFIED = 77, 78, 79
+HEAT_REASONS = ("over_temperature", "hard_ceiling", "rate_of_rise", "component_limit", "prochot")
+
+
+def _signal_name(code):
+    # type: (Optional[int]) -> Optional[str]
+    """'SIGKILL' for a workload killed by a signal (keeper code 128 + n, or a negative code)."""
+    import signal as sg
+    n = -code if code is not None and code < 0 else (code - 128 if code is not None and 128 < code < 160 else None)
+    try:
+        return sg.Signals(n).name if n else None
+    except ValueError:
+        return None
+
+
+def tail_lines(path, count):
+    # type: (str, int) -> List[str]
+    """The last lines of a text file (empty when it does not exist)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 16384))
+            return [ln.decode("utf-8", "replace").rstrip() for ln in f.read().splitlines()[-count:]]
+    except OSError:
+        return []
 
 
 class Watchdog(object):
@@ -71,6 +101,7 @@ class Watchdog(object):
         self.restart_count, self.launches = 0, 0
         self.last_stop_reason = None  # type: Optional[str]
         self.pause_reason = None  # type: Optional[str]
+        self.ended_by, self.exit_code = None, None  # type: Optional[str], Optional[int]
         self.pause_after_stop, self.final_after_stop = False, None  # type: bool, Optional[State]
         self.need_resume_rule = False
         self.cancel_requested = False
@@ -115,6 +146,8 @@ class Watchdog(object):
         if incomplete:
             self.session_id = previous.get("session_id") or self.session_id
         self.events = EventLog(self.paths["events"], self.id, self.session_id, self.clock)
+        if hasattr(self.launcher, "output_path"):  # the workload's own output, appended, never overwritten
+            self.launcher.output_path = self.paths["workload_log"]
         self.signals = SignalTracker(self.events, self.s)
         from heatguard import __version__
         self.events.emit("watchdog_started", pid=os.getpid(), command=self.command,
@@ -200,6 +233,16 @@ class Watchdog(object):
         self.events.emit("transition", from_state=previous.value if previous else None,
                          to_state=target.value, reason=reason, restart_count=self.restart_count)
         logger.info("state %s -> %s (%s)", previous.value if previous else "-", target.value, reason)
+
+    def _end(self, ended_by, exit_code, **fields):
+        # type: (str, int, Any) -> None
+        """End the run (DONE) with a reason and an exit code; written to run_result.json for the caller."""
+        self.ended_by, self.exit_code = ended_by, exit_code
+        result = dict(fields, ended_by=ended_by, exit_code=exit_code, watchdog_id=self.id,
+                      session_id=self.session_id, wall=self.clock.wall(), format=FORMAT)
+        self.events.emit("run_ended", **dict(fields, ended_by=ended_by, exit_code=exit_code))
+        atomic_write_json(self.paths["result"], result)
+        self._enter(State.DONE, ended_by)
 
     def _pause(self, reason):
         # type: (str) -> None
@@ -348,6 +391,10 @@ class Watchdog(object):
         if self.monitor.lost(now):
             self._pause("sensor_loss")
             return
+        if not self.s["start_gate"]:  # the caller gates the start (e.g. with heatguard wait-cool)
+            self.events.emit("start_rule_met", start_level_c=None, gate="caller", **self._decider())
+            self._launch()
+            return
         if self.start_level is None:
             self._measure_floor(now, hottest_c)
             return
@@ -443,15 +490,18 @@ class Watchdog(object):
 
     def _workload_exited(self, code):
         # type: (int) -> None
-        """Exit 0 with nothing left is DONE; anything else waits for a person."""
-        self.events.emit("workload_exited", code=code)
+        """The workload ended by itself: record how, then end with its own exit code.
+
+        What to do next (rerun, skip, alert) is the caller's decision, not heatguard's.
+        """
+        sig = _signal_name(code)
+        last = tail_lines(self.paths["workload_log"], 20)
+        self.events.emit("workload_exited", code=code, signal=sig, last_lines=last)
         if self.launcher.alive(self.handle):
             self._begin_stop("leftover_processes", pause=True)
             return
-        if code == 0:
-            self._enter(State.DONE, "workload_completed")
-            return
-        self._pause("workload_failed")
+        self._end("workload_done" if code == 0 else "workload_failed", code, workload_exit_code=code, signal=sig,
+                  last_lines=last)
 
     def _begin_stop(self, reason, pause, final=None):
         # type: (str, bool, Optional[State]) -> None
@@ -488,8 +538,16 @@ class Watchdog(object):
                          accepted_in_test_mode=not result.verified and bool(self.s["test_mode"]))
         # The stop's own cause (sensor loss, recovery) is the more useful pause
         # reason; the unverified idle is already in the idle_result event.
-        if self.pause_after_stop:
+        returning = self.s["after_heat_stop"] == "return"
+        if returning and self.last_stop_reason == "sensor_loss":
+            self._end("sensor_loss", EXIT_SENSOR_LOSS, idle_verified=result.verified)
+        elif self.pause_after_stop:
             self._pause(self.last_stop_reason or "paused")
+        elif returning and self.last_stop_reason in HEAT_REASONS:  # the caller cools, gates and restarts
+            ok = result.verified or bool(self.s["test_mode"])
+            self._end("heat_stop" if ok else "heat_stop_idle_unverified",
+                      EXIT_HEAT_STOP if ok else EXIT_HEAT_STOP_UNVERIFIED, stop_reason=self.last_stop_reason,
+                      idle_verified=result.verified, **self._decider())
         elif not result.verified and not self.s["test_mode"]:
             self._pause("idle_not_verified")
         elif self.escalation.exceeded(now):

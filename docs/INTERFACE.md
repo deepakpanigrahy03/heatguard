@@ -44,7 +44,8 @@ One JSON object per line. Lines are appended and flushed at once and never rewri
 | `start_rule_met` / `resume_rule_met` | start or resume allowed | level, deciding sensor |
 | `floor_measured` | loaded-idle floor | `outcome` ok / too_high / not_stable, values |
 | `idle_result` | after a stop | `verified` true/false, `note` |
-| `workload_stopped` / `forced_kill` / `workload_exited` | workload | `forced`, processes, `code` |
+| `workload_stopped` / `forced_kill` / `workload_exited` | workload | `forced`, processes, `code`; `workload_exited` also `signal` and `last_lines` (from 0.4.0) |
+| `run_ended` | the run ends by itself (from 0.4.0) | as `run_result.json` |
 | `monitoring_lost` / `monitoring_restored` | no valid deciding sensor (3 s for a watchdog) | none |
 | `alias_disagreement` / `alias_agreement_restored` | copies of one point disagree | `group`, `spread_c` |
 | `component_hot` / `component_cooled` | a component within the margin of its own limit | `sensor`, `value_c`, `limit_c` |
@@ -68,6 +69,10 @@ One row per tick (`tick_s`, default 1 s). The header row is the authority on whi
 | `gpu_temp_c`, `gpu_power_w`, `gpu_util_pct`, `gpu_clock_mhz`, `gpu_source` | GPU from NVML or nvidia-smi |
 | `<sensor>_c`, `<sensor>_raw` | each sensor in C (empty when not valid) and as read |
 | `power_<rail>_w`, `energy_<counter>_j`, `prochot`, `pl_level`, `tj_max_c` | only with spark_hwmon (GB10) |
+
+## run_result.json (heatguard run, from 0.4.0)
+
+Written when a run ends by itself (not on cancel): `ended_by` (`workload_done`, `workload_failed`, `heat_stop`, `heat_stop_idle_unverified`, `sensor_loss`), `exit_code` (what `heatguard run` returned: the command's own code, or 77 heat stop, 78 sensor loss, 79 heat stop with idle unverified), `workload_exit_code`, `signal` (e.g. `SIGKILL`), `last_lines` (the command's last 20 output lines), `stop_reason` and the deciding sensor for a heat stop, `watchdog_id`, `session_id`, `wall`, `format`. The same fields are in the `run_ended` event. The command's own output is in `workload_output.log` (setting `workload_log`), appended, never overwritten.
 
 ## summary JSON
 

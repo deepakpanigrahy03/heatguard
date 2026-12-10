@@ -122,6 +122,7 @@ class Launcher(object):
         self.s, self.watchdog_id = settings, watchdog_id
         self.heartbeat_path, self.keeper_events_path = heartbeat_path, keeper_events_path
         self._procs = {}  # type: Dict[int, subprocess.Popen]
+        self.output_path = None  # type: Optional[str]  # set by the watchdog: the workload's output log
         self.table = default_table()
         self.use_scope = self._decide_scope(settings["use_systemd_scope"], settings["scope_ready_timeout_s"])
         self.supervision = SUPERVISION_SCOPE if self.use_scope else SUPERVISION_GROUP
@@ -147,7 +148,8 @@ class Launcher(object):
                 "--parent-pid", str(os.getpid()), "--heartbeat", self.heartbeat_path,
                 "--stale-s", str(s["keeper_stale_s"]), "--poll-s", str(s["keeper_poll_s"]),
                 "--grace-s", str(s["stop_grace_s"]), "--events", self.keeper_events_path,
-                "--watchdog-id", self.watchdog_id, "--"] + list(command)
+                "--watchdog-id", self.watchdog_id] + (["--output", self.output_path] if self.output_path else []) \
+            + ["--"] + list(command)
 
     def launch(self, command, run_index):
         # type: (List[str], int) -> WorkloadHandle

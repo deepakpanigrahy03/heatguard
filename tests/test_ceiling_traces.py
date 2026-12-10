@@ -3,7 +3,7 @@
 import json
 import os
 
-from heatguard.replay import consecutive_rows_fire, episodes, heatguard_fire, read_trace, replay_file, Row
+from heatguard.traces import consecutive_rows_fire, episodes, heatguard_fire, read_trace, replay_file, Row
 from heatguard.rules import StopCounter
 
 # Dec 5, 2026, 01:46:33-38 on the GN100: the 01:46:35 row is missing (supervisor trace 20261204_2341)
@@ -68,6 +68,51 @@ def test_replay_command_json(tmp_path, capsys):
     csv_path = tmp_path / "thermal_supervisor_y_sensors.csv"
     csv_path.write_text("time,hottest_c,hottest_source,batch_running,restarts\n" +
                         "".join("2026-12-05 %s,%s,s,1,0\n" % (s, v) for s, v in DEC5))
-    assert main(["replay", str(tmp_path), "--json"]) == 0
+    assert main(["check-traces", str(tmp_path), "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["rule"]["hard_ceiling_c"] == 95.0 and out["traces"][0]["episodes"][0]["heatguard"]["by"] == "ceiling"
+
+
+def test_wrong_path_gives_a_clean_message(tmp_path, capsys):
+    from heatguard.cli import main
+    assert main(["check-traces", str(tmp_path / "no_such_folder")]) == 2
+
+
+def test_wait_cool_waits_for_the_hold_and_counts_unreadable_as_not_cool():
+    from heatguard.clock import FakeClock
+    from heatguard.cool import wait_until_cool
+    from heatguard.sensors import FakeSensorSource
+    clock = FakeClock()
+    src = FakeSensorSource({"temp_c": 70.0})
+    src.clock = clock
+    temps = iter([70.0, 57.0, None, 57.0, 56.0, 56.0, 55.0, 55.0])
+
+    def sleep(s):
+        clock.advance(s)
+        try:
+            src.temp_c = next(temps)
+        except StopIteration:
+            pass
+    clock.sleep = sleep
+    r = wait_until_cool(src, clock, 58.0, 3.0)
+    assert r["cool"] and r["waited_s"] == 7.0  # the unreadable reading at t=2 restarted the hold
+
+
+def test_wait_cool_times_out():
+    from heatguard.clock import FakeClock
+    from heatguard.cool import wait_until_cool
+    from heatguard.sensors import FakeSensorSource
+    clock = FakeClock()
+    src = FakeSensorSource({"temp_c": 80.0})
+    clock.sleep = clock.advance
+    r = wait_until_cool(src, clock, 58.0, 3.0, timeout_s=5.0)
+    assert not r["cool"] and r["reason"] == "timed out"
+
+
+def test_mac_boot_id(monkeypatch):
+    import subprocess
+    from heatguard import heartbeat
+    monkeypatch.setattr(heartbeat, "BOOT_ID_PATH", "/nonexistent/boot_id")
+    monkeypatch.setattr(heartbeat.sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "4E1F-UUID\n", ""))
+    assert heartbeat.boot_id() == "4E1F-UUID"

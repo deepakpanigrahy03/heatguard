@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0.dev3 (2026-12-10)
+
+heatguard guards the machine; the caller decides what to run (A-LEMS from E3 on):
+- `after_heat_stop: "return"`: after a heat stop and the idle check, `heatguard run` ends instead of cooling and restarting, with its own exit code: 77 heat stop, 78 sensor loss, 79 heat stop with idle unverified. `start_gate: false` starts the command at once (the caller gates).
+- `heatguard wait-cool --max-c X --hold-s Y` and `heatguard.cool.wait_until_cool()`: "cool enough?" with the watchdog's sensors and rule; an unreadable sensor is never cool; logs every 30 s; never times out unless asked (exit 124).
+- A command that ends by itself is recorded and handed back: `heatguard run` returns the command's own exit code (no pause); `workload_exited` and the new `run_result.json` / `run_ended` carry the code, the signal and the last 20 output lines.
+- The command's output (stdout and stderr) is appended to `workload_output.log` in the state folder, never overwritten, with a header at each start.
+- `heatguard replay` is now `heatguard check-traces`; a wrong path gives a clear message.
+- macOS: the boot id comes from `kern.bootsessionuuid`, so process ids from before a restart are never signalled (found by the test suite on the Mac mini).
+- `docs/WHY_HEATGUARD.md` opens with how heatguard was born.
+
 ## 0.4.0.dev2 (2026-12-10): phase 1 of the improvement spec
 
 - Hard ceiling (`hard_ceiling_c`): one reading at or above it stops at once. GB10 95 C; x86 the CPU's published limit minus 5 C; Mac 100 C.

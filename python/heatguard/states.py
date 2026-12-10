@@ -22,8 +22,8 @@ class State(str, Enum):
 TRANSITIONS = {
     State.WAIT_START: {State.RUNNING, State.PAUSED_ALERT, State.CANCELLED},
     State.RUNNING: {State.STOPPING, State.DONE, State.PAUSED_ALERT, State.CANCELLED},
-    State.STOPPING: {State.VERIFY_IDLE, State.PAUSED_ALERT, State.CANCELLED},
-    State.VERIFY_IDLE: {State.COOLING, State.PAUSED_ALERT, State.CANCELLED},
+    State.STOPPING: {State.VERIFY_IDLE, State.PAUSED_ALERT, State.CANCELLED, State.DONE},
+    State.VERIFY_IDLE: {State.COOLING, State.PAUSED_ALERT, State.CANCELLED, State.DONE},
     State.COOLING: {State.WAIT_START, State.PAUSED_ALERT, State.CANCELLED},
     State.PAUSED_ALERT: {State.WAIT_START, State.CANCELLED},
     State.CANCELLED: set(),

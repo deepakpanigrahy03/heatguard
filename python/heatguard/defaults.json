@@ -66,5 +66,8 @@
   "keeper_poll_s": 0.5,
   "heartbeat_stale_s": 3.0,
   "recovery_auto_resume": false,
-  "recovery_on_survivor": "stop"
+  "recovery_on_survivor": "stop",
+  "after_heat_stop": "restart",
+  "start_gate": true,
+  "workload_log": null
 }

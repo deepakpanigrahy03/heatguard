@@ -132,7 +132,12 @@ class Keeper(object):
         if os.getppid() != self.a.parent_pid:
             self._event("not_started", reason="watchdog already gone")
             return LOST_EXIT_CODE
-        child = subprocess.Popen(self.a.command)
+        out = open(self.a.output, "ab") if self.a.output else None  # appended across restarts, never truncated
+        if out is not None:
+            out.write(("\n=== %s workload started: %s ===\n" % (time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                                " ".join(self.a.command))).encode())
+            out.flush()
+        child = subprocess.Popen(self.a.command, stdout=out, stderr=subprocess.STDOUT if out else None)
         self._event("workload_started", pid=child.pid, command=self.a.command)
         while True:
             code = child.poll()
@@ -159,6 +164,7 @@ def parse_args(argv):
     p.add_argument("--grace-s", type=float, required=True)
     p.add_argument("--events", required=True)
     p.add_argument("--watchdog-id", required=True)
+    p.add_argument("--output", default=None, help="file the workload output is appended to")
     p.add_argument("command", nargs=argparse.REMAINDER)
     args = p.parse_args(argv)
     args.command = args.command[1:] if args.command[:1] == ["--"] else args.command

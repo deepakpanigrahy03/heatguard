@@ -91,16 +91,41 @@ HEATGUARD_SESSION_ID=batch-42 heatguard record            # tie the files to you
 
 It writes the same files as a watchdog run (one CSV row per second, `events.jsonl` with `prochot_active` / `prochot_cleared`, `clock_throttled` / `clock_recovered`, alias and component events, and a summary at the end), prints a status line every 30 s, and ends cleanly on Ctrl+C or SIGTERM. It takes no machine lock, starts nothing and stops nothing, so it is safe beside any batch, and beside a watchdog. The file fields are in [INTERFACE.md](INTERFACE.md).
 
-### Replay recorded traces: `heatguard replay`
-Runs recorded traces through the stop rule, with no hardware: heatguard's own samples CSVs and the A-LEMS thermal supervisor's `*_sensors.csv` files.
+### Check recorded traces: `heatguard check-traces`
+Checks recorded traces against the stop rule, with no hardware: heatguard's own `samples_*.csv` files and the A-LEMS thermal supervisor's `*_sensors.csv` files. Give it a file or a folder.
 
 ```bash
-heatguard replay ~/traces                                  # every trace in the folder
-heatguard replay trace.csv --stop-c 92 --hits 2 --ceiling 95
-heatguard replay ~/traces --json > replay.json             # for analysis
+heatguard check-traces ~/.local/state/heatguard                    # heatguard's own recordings
+heatguard check-traces ~/.local/state/heatguard --stop-c 92 --hits 4 --ceiling 95
+heatguard check-traces ~/.local/state/heatguard --json > checked.json
 ```
 
-For each stretch of time at or above the stop level while work ran, it reports: when heatguard's rule would stop (and whether the hold or the hard ceiling decided), when the rule recorded with a supervisor trace would stop, and whether the batch really stopped. It also counts missing rows. A replay cannot say how the machine would have cooled after a stop, so it judges each episode, not a whole new run.
+For each stretch of time at or above the stop level while work ran, it reports: when heatguard's rule would stop (and whether the hold or the hard ceiling decided), when the rule recorded with a supervisor trace would stop, and whether the batch really stopped. It also counts missing rows. A recording cannot say how the machine would have cooled after a stop that did not happen, so the check judges each episode, not a whole new run.
+
+### When the caller decides: `after_heat_stop`, `start_gate`, `heatguard wait-cool`
+heatguard guards the machine; it does not know what your job is. When another program runs the work and decides what to run next (for example A-LEMS), let heatguard stop for heat and hand back:
+
+```bash
+heatguard wait-cool --max-c 58 --hold-s 30            # returns 0 once the hottest sensor held <= 58 C for 30 s
+heatguard run --set after_heat_stop=\"return\" --set start_gate=false -- <your command>
+echo $?                                               # why it ended: see the table below
+```
+
+| `heatguard run` exit code | meaning |
+|---|---|
+| 0 | the command finished by itself, successfully |
+| the command's own code | the command failed by itself (killed by a signal: 128 + the signal number); heatguard does not rerun it |
+| 77 | heatguard stopped the command for heat and confirmed the machine went idle (`after_heat_stop: "return"`) |
+| 78 | heatguard stopped the command because no sensor could be read for `sensor_loss_s` |
+| 79 | heatguard stopped the command for heat, but could not confirm the machine went idle: do not start new work yet |
+| 2 | refused to start (settings, platform, lock) |
+| 3 | cancelled (Ctrl+C, SIGTERM, `heatguard cancel`) |
+
+A command could itself exit with 77, 78 or 79, so `run_result.json` in the state folder is the authority: it names the reason (`ended_by`: `workload_done`, `workload_failed`, `heat_stop`, `heat_stop_idle_unverified`, `sensor_loss`). The command's own output is appended to `workload_output.log` in the state folder (never overwritten; a header line marks each start), and its last 20 lines are in the `workload_exited` event and in `run_result.json`.
+
+`wait-cool` uses the same sensors and the same "hottest valid sensor" rule as the watchdog. A sensor that cannot be read is never cool: it restarts the hold. It prints the hottest reading every 30 s while it waits and never gives up unless `--timeout` is set (then exit 124). From Python: `from heatguard.cool import wait_until_cool`.
+
+With the default `after_heat_stop: "restart"`, heatguard itself waits for the resume level and restarts the command, as before.
 
 ### The stop rule (0.4.0)
 - **Hard ceiling** (`hard_ceiling_c`; GB10 95 C, x86 the CPU's limit minus 5 C, Mac 100 C): one reading at or above it stops the work at once.

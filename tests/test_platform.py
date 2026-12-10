@@ -119,9 +119,9 @@ def _gb10_settings(tmp_path, thermal, hw, **extra):
 def test_profile_values_and_provenance(tmp_path):
     thermal, hw = make_sysfs(str(tmp_path))
     s = _gb10_settings(tmp_path, thermal, hw, stop_c=91.0)
-    assert s["start_mode"] == "floor" and s["stop_hits"] == 2 and s["floor_settle_s"] == 300.0
+    assert s["start_mode"] == "floor" and s["stop_hits"] == 4 and s["floor_settle_s"] == 300.0
     assert s["stop_c"] == 91.0 and s["_provenance"]["stop_c"] == "operator"
-    assert s["_provenance"]["stop_hits"] == "profile:inferred"
+    assert s["_provenance"]["stop_hits"] == "profile:measured"
     assert s["_provenance"]["tick_s"] == "default"
 
 

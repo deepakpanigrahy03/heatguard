@@ -98,10 +98,10 @@
       "source": "GN100 measurements"
     },
     "stop_hits": {
-      "value": 2,
-      "provenance": "inferred",
-      "reason": "one 1 s spike 91.0 to 95.3 C with no cut on Nov 30; two readings filter single-sample noise",
-      "date": "2026-11-30",
+      "value": 4,
+      "provenance": "measured",
+      "reason": "92 C held 3 s (4 readings at 1 s). Replayed on 199 running hours of GN100 traces with the 95 C ceiling: 12 stops in 71 climbs past 92 C (2 readings: 24), and every reading of 95 C or more stopped at once; most climbs last 1 to 3 s and cool by themselves; the A-LEMS E3 setting",
+      "date": "2026-12-10",
       "source": "GN100 measurements"
     },
     "start_mode": {

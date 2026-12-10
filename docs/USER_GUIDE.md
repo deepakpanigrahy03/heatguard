@@ -212,7 +212,7 @@ What each line means:
 | `sensor_source` | where temperatures come from, as `module:Class` (section 7) | `heatguard.sensors:FileSensorSource` |
 | `sensor_loss_s` | no valid reading for this many seconds counts as a lost sensor | 3 |
 | `start_max_c`, `start_hold_s` | start only after the hottest sensor stays at or below this many °C for this many seconds | 53 °C for 30 s |
-| `stop_c`, `stop_hits` | stop when the hottest sensor is at or above this on this many readings in a row | 92 °C, 2 readings |
+| `stop_c`, `stop_hits` | stop when the hottest sensor stays at or above this for (stop_hits - 1) x tick_s seconds, counted by the clock | GB10: 92 °C, 4 readings (3 s) |
 | `resume_max_c`, `resume_hold_s` | after a stop, the machine must cool to this and stay there this long | 70 °C for 60 s |
 | `escalation_stops`, `escalation_window_s` | this many stops within this window means something is wrong: pause for a person | 3 in 3600 s |
 | `restart_ceiling` | the most restarts in one batch | 200 |

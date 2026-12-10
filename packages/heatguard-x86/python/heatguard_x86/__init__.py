@@ -5,7 +5,7 @@ Registers the "x86-intel" profile under the "heatguard.platforms" entry point gr
 
 import os
 
-__version__ = "0.4.0.dev9"
+__version__ = "0.4.0.dev10"
 
 PROFILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "x86_intel.json")
 

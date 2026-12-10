@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0.dev10 (2026-12-10)
+
+- GB10: the stop hold is 3 s by default (`stop_hits` 4, was 2). On 199 running hours of GN100 traces with the 95 C ceiling: 12 stops instead of 24, every reading of 95 C or more still stopped at once. A-LEMS E3 no longer needs to override it.
+
 ## 0.4.0.dev9 (2026-12-10)
 
 - `api.levels()` and `heatguard levels`: this machine's stop, warning, ceiling and start levels with the source of each, at any time, so a caller logs the limits that applied instead of fixing numbers itself.

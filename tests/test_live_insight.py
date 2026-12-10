@@ -141,3 +141,17 @@ def test_levels_report_the_machine_values_and_their_source(tmp_path):
     assert lv["stop_c"] == 92.0 and lv["warn_c"] == 89.0 and lv["hard_ceiling_c"] == 95.0
     assert lv["start_cap_c"] == 53.0  # fixed mode: the start level is the cap
     assert "stop_c" in lv["provenance"]
+
+
+def test_plain_heatguard_prints_the_overview(capsys):
+    from heatguard.cli import main
+    assert main([]) == 0
+    out = capsys.readouterr().out
+    assert "heatguard run -- <command>" in out and "heatguard levels" in out
+
+
+def test_run_without_a_command_says_how(tmp_path, capsys):
+    from heatguard.cli import cmd_run
+    from conftest import make_settings
+    assert cmd_run(make_settings(tmp_path), []) == 2
+    assert "heatguard run -- python train.py" in capsys.readouterr().err

@@ -47,14 +47,71 @@ logger = logging.getLogger("heatguard")
 EXIT_OK, EXIT_ERROR, EXIT_REFUSED, EXIT_CANCELLED = 0, 1, 2, 3
 
 
+OVERVIEW = """heatguard: a thermal watchdog. It runs any command and stops it before the machine overheats.
+
+Look (changes nothing):
+  heatguard show [--watch 1]        every sensor now, in a colour table
+  heatguard levels                  this machine's stop, warning, ceiling and start temperatures
+  heatguard probe                   the machine, its sensors and where every setting comes from
+  heatguard live                    what a running guard sees right now
+
+Guard a command:
+  heatguard run -- <command>        start the command and stop it if the chip gets too hot
+                                    e.g. heatguard run -- python train.py
+  heatguard status                  is a guard running, and in which state
+  heatguard resume | cancel         carry on after a pause | stop the command and end
+
+Record (never acts, safe beside any job):
+  heatguard record [--duration 60]  every sensor every second, and a report at the end
+  heatguard report <summary.json>   print a finished session's report again
+
+Ask before starting work:
+  heatguard wait-cool --max-c 58 --hold-s 30   wait until cool enough for long enough
+  heatguard estimate --gpu-w 40 --cpu-w 12     where this power would settle, and whether it is safe
+  heatguard mem-check --weights-gb 60          would a model this size fit in memory
+  heatguard baseline                           how warm the machine sits when loaded but idle
+
+Check old recordings (no hardware):
+  heatguard check-traces <folder>   replay recorded temperature files through the stop rule
+
+More on one command: heatguard <command> --help        Guides: docs/USER_GUIDE.md, docs/PLATFORMS.md
+"""
+
+HELP = {
+    "run": ("guard a command: stop it if the chip gets too hot",
+            "examples:\n  heatguard run -- python train.py\n  heatguard run -- bash my_batch.sh\n"
+            "  heatguard run --set after_heat_stop=\\\"return\\\" -- <command>   end after a heat stop "
+            "(exit 77-81) instead of cooling and restarting"),
+    "status": ("is a guard running, and in which state", None),
+    "resume": ("let a paused guard carry on (it still waits to cool)", None),
+    "cancel": ("stop the guarded command and end the run", None),
+    "probe": ("the machine, its sensors and where every setting comes from (JSON)", None),
+    "baseline": ("measure how warm the machine sits when loaded but idle", None),
+    "show": ("every sensor now, in a colour table", "example:\n  heatguard show --watch 1"),
+    "record": ("record every sensor every second, never act; a report at the end",
+               "example:\n  heatguard record --duration 60 --out /tmp/my_recording"),
+    "wait-cool": ("wait until the hottest sensor stayed at or below a level for some seconds",
+                  "example:\n  heatguard wait-cool --max-c 58 --hold-s 30 --timeout 3600"),
+    "live": ("what a running guard sees right now (live.json)", None),
+    "estimate": ("where an average power would settle, and whether that is safe",
+                 "example:\n  heatguard estimate --gpu-w 40 --cpu-w 12"),
+    "mem-check": ("would a model server fit in memory", "example:\n  heatguard mem-check --weights-gb 60 "
+                  "--engine-fraction 0.8"),
+    "levels": ("this machine's stop, warning, ceiling and start temperatures, and their source", None),
+}
+
+
 def _parser():
     # type: () -> argparse.ArgumentParser
     """Shared options on every subcommand."""
-    p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    p = argparse.ArgumentParser(prog="heatguard", description=OVERVIEW,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", metavar="<command>")
     for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record", "wait-cool",
                  "live", "estimate", "mem-check", "levels"):
-        sp = sub.add_parser(name)
+        short, examples = HELP[name]
+        sp = sub.add_parser(name, help=short, description=short, epilog=examples,
+                            formatter_class=argparse.RawDescriptionHelpFormatter)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
         if name == "run":
@@ -86,9 +143,15 @@ def _parser():
                             help="folder for the files (default: <state_dir>/record)")
             sp.add_argument("--duration", type=float, default=None, metavar="SECONDS",
                             help="stop after SECONDS (default: until Ctrl+C or SIGTERM)")
-    rep = sub.add_parser("report", help="print the report of a finished session")
+    rep = sub.add_parser("report", help="print the report of a finished session",
+                         description="print the report of a finished session",
+                         epilog="example:\n  heatguard report /tmp/my_recording/summary_*.json",
+                         formatter_class=argparse.RawDescriptionHelpFormatter)
     rep.add_argument("summary", help="summary_<session>_<id>.json")
-    rp = sub.add_parser("check-traces", help="check recorded traces against the stop rule (no hardware)")
+    rp = sub.add_parser("check-traces", help="replay recorded temperature files through the stop rule (no hardware)",
+                        description="replay recorded temperature files through the stop rule (no hardware)",
+                        epilog="example:\n  heatguard check-traces ~/.local/state/heatguard",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
     rp.add_argument("paths", nargs="+", help="trace CSV files or folders (heatguard samples, supervisor sensors)")
     rp.add_argument("--stop-c", type=float, default=92.0, help="stop level (default 92)")
     rp.add_argument("--hits", type=int, default=2, help="readings held at or above it (default 2)")
@@ -193,7 +256,9 @@ def cmd_run(settings, command):
     """Run the watchdog in the foreground until DONE or CANCELLED."""
     command = command[1:] if command[:1] == ["--"] else command
     if not command:
-        logger.error("no workload command after --")
+        sys.stderr.write("heatguard run needs the command to guard after --, for example:\n"
+                         "  heatguard run -- python train.py\n  heatguard run -- bash my_batch.sh\n"
+                         "More: heatguard run --help\n")
         return EXIT_REFUSED
     clock = SystemClock()
     watchdog_id = uuid.uuid4().hex[:12]
@@ -374,7 +439,11 @@ def main(argv=None):
     # type: (Optional[List[str]]) -> int
     """Entry point for the heatguard command."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    parser = _parser()
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    if args.cmd is None:  # plain `heatguard`: the overview, not an error
+        sys.stdout.write(OVERVIEW)
+        return EXIT_OK
     if args.cmd == "check-traces":
         return cmd_check_traces(args)  # no machine, no settings: traces only
     if args.cmd == "report":

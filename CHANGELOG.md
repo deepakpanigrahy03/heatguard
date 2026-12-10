@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0.dev11 (2026-12-10)
+
+- Plain `heatguard` prints an overview of every command, grouped, with examples (it was an argparse error). Every command's `--help` has a one-line meaning and an example; `heatguard run` with no command says how to give one.
+
 ## 0.4.0.dev10 (2026-12-10)
 
 - GB10: the stop hold is 3 s by default (`stop_hits` 4, was 2). On 199 running hours of GN100 traces with the 95 C ceiling: 12 stops instead of 24, every reading of 95 C or more still stopped at once. A-LEMS E3 no longer needs to override it.

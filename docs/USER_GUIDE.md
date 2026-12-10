@@ -91,6 +91,22 @@ HEATGUARD_SESSION_ID=batch-42 heatguard record            # tie the files to you
 
 It writes the same files as a watchdog run (one CSV row per second, `events.jsonl` with `prochot_active` / `prochot_cleared`, `clock_throttled` / `clock_recovered`, alias and component events, and a summary at the end), prints a status line every 30 s, and ends cleanly on Ctrl+C or SIGTERM. It takes no machine lock, starts nothing and stops nothing, so it is safe beside any batch, and beside a watchdog. The file fields are in [INTERFACE.md](INTERFACE.md).
 
+### Replay recorded traces: `heatguard replay`
+Runs recorded traces through the stop rule, with no hardware: heatguard's own samples CSVs and the A-LEMS thermal supervisor's `*_sensors.csv` files.
+
+```bash
+heatguard replay ~/traces                                  # every trace in the folder
+heatguard replay trace.csv --stop-c 92 --hits 2 --ceiling 95
+heatguard replay ~/traces --json > replay.json             # for analysis
+```
+
+For each stretch of time at or above the stop level while work ran, it reports: when heatguard's rule would stop (and whether the hold or the hard ceiling decided), when the rule recorded with a supervisor trace would stop, and whether the batch really stopped. It also counts missing rows. A replay cannot say how the machine would have cooled after a stop, so it judges each episode, not a whole new run.
+
+### The stop rule (0.4.0)
+- **Hard ceiling** (`hard_ceiling_c`; GB10 95 C, x86 the CPU's limit minus 5 C, Mac 100 C): one reading at or above it stops the work at once.
+- **Held stop level** (`stop_c`, `stop_hits`): readings at or above the stop level for `(stop_hits - 1) x tick_s` seconds by the clock. A missing reading neither resets nor counts, so a gap can no longer hide heat; a reading below the level resets.
+- Every reading at or above the stop level is logged (`over_stop_level`), so a missed stop can be explained.
+
 ### What it guards
 The first event of every run, `sensors_guarded`, lists for that machine: the sensors that **decide** (and the physical points they cover), the **components** judged against their own limit (with the action: stop or record), and the sensors **only recorded** (with the reason). The same list is in `heatguard probe`. On a GB10: the 7 ACPI zones and their kernel copies (and spark_hwmon copies, when installed) decide; the NVMe drive stops the batch at its own warning limit; network ports and Wi-Fi are recorded; NVML's GPU temperature is recorded but never decides (it reads lower than ACPI zone 5, the GPU zone).
 

@@ -26,6 +26,7 @@
   "start_hold_s": null,
   "stop_c": null,
   "stop_hits": null,
+  "hard_ceiling_c": null,
   "resume_max_c": null,
   "resume_hold_s": null,
   "start_mode": "fixed",

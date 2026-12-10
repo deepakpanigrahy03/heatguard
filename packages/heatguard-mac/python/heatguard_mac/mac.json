@@ -156,6 +156,13 @@
       "reason": "not used: every probe is its own point",
       "date": "2026-12-02",
       "source": "design v1.2"
+    },
+    "hard_ceiling_c": {
+      "value": 100.0,
+      "provenance": "inferred",
+      "reason": "immediate stop, no hold; Apple publishes no die limit",
+      "date": "2026-12-10",
+      "source": "design v1.4"
     }
   },
   "die_sensors": true,

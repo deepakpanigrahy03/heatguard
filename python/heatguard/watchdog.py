@@ -94,7 +94,7 @@ class Watchdog(object):
         s, now = self.s, self.clock.monotonic()
         self.start_hold = HoldTimer(s["start_hold_s"])
         self.resume_hold = HoldTimer(s["resume_hold_s"])
-        self.stop_counter = StopCounter(s["stop_c"], s["stop_hits"])
+        self.stop_counter = StopCounter(s["stop_c"], s["stop_hits"], s["tick_s"], s["hard_ceiling_c"])
         self.monitor = SensorMonitor(s["sensor_loss_s"], s["required_sensors"], now)
         self.escalation = Escalation(s["escalation_stops"], s["escalation_window_s"])
         self.rate = RateRule(bool(s["rate_rule_enabled"]), s["rate_window_s"], s["rate_stop_delay_s"],
@@ -404,7 +404,7 @@ class Watchdog(object):
             self._pause("launch_failed")
             return
         self.launches += 1
-        self.stop_counter.count = 0
+        self.stop_counter.reset()
         self._enter(State.RUNNING, "start_rule_met" if self.launches == 1 else "restart")
 
     def _tick_running(self, now, hottest_c):
@@ -418,10 +418,16 @@ class Watchdog(object):
             self._begin_stop("sensor_loss", pause=True)
             return
         rate_fired = self.rate.update(now, hottest_c)  # fed every tick so its window stays current
-        if self.stop_counter.update(hottest_c):
+        fired = self.stop_counter.update(hottest_c, now)
+        if hottest_c is not None and hottest_c >= self.s["stop_c"]:  # every reading at or above the level, logged
+            self.events.emit("over_stop_level", held_s=round(self.stop_counter.held_s(now), 2),
+                             count=self.stop_counter.count, hold_s=self.stop_counter.hold_s, **self._decider())
+        if fired:
             self.escalation.record(now)
-            self.events.emit("stop_rule", stop_c=self.s["stop_c"], hits=self.s["stop_hits"], **self._decider())
-            self._begin_stop("over_temperature", pause=False)
+            self.events.emit("stop_rule", rule=self.stop_counter.fired_by, stop_c=self.s["stop_c"],
+                             hits=self.s["stop_hits"], hard_ceiling_c=self.s["hard_ceiling_c"], **self._decider())
+            self._begin_stop("hard_ceiling" if self.stop_counter.fired_by == "ceiling" else "over_temperature",
+                             pause=False)
         elif rate_fired:
             self.escalation.record(now)
             self.events.emit("rate_rule", projected_c=self.rate.last_projection, **self._decider())

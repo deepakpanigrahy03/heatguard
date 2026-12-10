@@ -232,3 +232,18 @@ def test_heartbeat_written_every_tick(rig):
     rig.run_for(5)
     beat = json.loads(open(rig.dog.paths["heartbeat"]).read())
     assert beat["counter"] == 6  # one at start plus five ticks
+
+
+def test_hard_ceiling_stops_at_once_and_readings_over_the_level_are_logged(tmp_path):
+    from conftest import Rig
+    rig = Rig(tmp_path, hard_ceiling_c=95.0, stop_hits=5)
+    rig.dog.start()
+    rig.until(State.RUNNING)
+    rig.sensors.temp_c = 93.0
+    rig.run_for(2)
+    assert rig.dog.state is State.RUNNING  # held 2 of 5 readings: not yet
+    rig.sensors.temp_c = 96.0
+    rig.until(State.STOPPING)
+    kinds = [e for e in rig.events() if e["kind"] in ("over_stop_level", "stop_rule")]
+    assert [e for e in kinds if e["kind"] == "stop_rule"][0]["rule"] == "ceiling"
+    assert sum(1 for e in kinds if e["kind"] == "over_stop_level") >= 2

@@ -246,6 +246,13 @@
       "reason": "GPU clock below 1400 MHz under sustained load is the throttled threshold used by the sparkview monitor; healthy GB10 runs near 2400 MHz, degraded units 500-850 MHz",
       "date": "2026-12-02",
       "source": "sparkview and spark-gpu-throttle-check documentation"
+    },
+    "hard_ceiling_c": {
+      "value": 95.0,
+      "provenance": "measured",
+      "reason": "immediate stop with no hold: on Dec 5 01:46 the hottest sensor rose 84.5 to 96.6 C in 4 s and no hold-based stop fired",
+      "date": "2026-12-10",
+      "source": "GN100 supervisor trace 20261204_2341"
     }
   },
   "channel_meanings": {

@@ -191,6 +191,19 @@
       "reason": "at most 200 automatic restarts per session, as on GB10",
       "date": "2026-12-02",
       "source": "design v1.0"
+    },
+    "hard_ceiling_c": {
+      "value": 95.0,
+      "provenance": "published",
+      "reason": "the CPU's published critical limit minus 5 C: immediate stop, no hold",
+      "date": "2026-12-10",
+      "source": "coretemp crit",
+      "from_limit": {
+        "device": "coretemp",
+        "label": "package_id_0",
+        "limit": "crit",
+        "minus_c": 5.0
+      }
     }
   }
 }

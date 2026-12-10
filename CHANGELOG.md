@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0.dev2 (2026-12-10): phase 1 of the improvement spec
+
+- Hard ceiling (`hard_ceiling_c`): one reading at or above it stops at once. GB10 95 C; x86 the CPU's published limit minus 5 C; Mac 100 C.
+- The stop hold is counted by the clock, not by consecutive rows: a missing reading no longer resets it. On Dec 5, 01:46 the GN100 went 84.5 -> 96.6 C in 4 s with one row missing and no stop fired; the new rule stops at 01:46:36 at 95.6 C (ceiling).
+- `over_stop_level` event for every reading at or above the stop level, with the time held; `stop_rule` names the rule that fired (`hold` or `ceiling`).
+- `heatguard replay`: runs heatguard samples and A-LEMS supervisor traces through the stop rule, episode by episode, with the recorded rule and the real outcome beside it.
+- Replay of the 43 GN100 traces (Nov 30 to Dec 10, 203 h): 71 episodes at or above 92 C while work ran; heatguard 0.4 stops 24 (0.12 per hour of work), the rules used then 4; four readings at or above 95 C went uncaught (Nov 30, Dec 2, Dec 4, Dec 5); 23,860 missing rows (about 3 %).
+
 ## 0.3.3 (2026-12-04)
 
 For readers of heatguard's files (A-LEMS `alems validate thermal`, `docs/INTERFACE.md`; format stays 1):

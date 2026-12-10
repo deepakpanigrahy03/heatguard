@@ -62,7 +62,32 @@ def _parser():
                             help="folder for the files (default: <state_dir>/record)")
             sp.add_argument("--duration", type=float, default=None, metavar="SECONDS",
                             help="stop after SECONDS (default: until Ctrl+C or SIGTERM)")
+    rp = sub.add_parser("replay", help="run recorded traces through the stop rule (no hardware)")
+    rp.add_argument("paths", nargs="+", help="trace CSV files or folders (heatguard samples, supervisor sensors)")
+    rp.add_argument("--stop-c", type=float, default=92.0, help="stop level (default 92)")
+    rp.add_argument("--hits", type=int, default=2, help="readings held at or above it (default 2)")
+    rp.add_argument("--tick-s", type=float, default=1.0, help="seconds between readings (default 1)")
+    rp.add_argument("--ceiling", default="95", help="hard ceiling in C, or 'none' (default 95)")
+    rp.add_argument("--json", action="store_true", help="results as JSON")
     return p
+
+
+def cmd_replay(args):
+    # type: (argparse.Namespace) -> int
+    """Replay traces through the stop rule; print the report (or JSON)."""
+    from heatguard.replay import expand, replay_file, report
+    ceiling = None if str(args.ceiling).lower() == "none" else float(args.ceiling)
+    files = expand(args.paths)
+    if not files:
+        logger.error("no trace files found in %s", args.paths)
+        return EXIT_REFUSED
+    results = [replay_file(f, args.stop_c, args.hits, args.tick_s, ceiling) for f in files]
+    if args.json:
+        _out({"rule": {"stop_c": args.stop_c, "hits": args.hits, "tick_s": args.tick_s, "hard_ceiling_c": ceiling},
+              "traces": results})
+    else:
+        sys.stdout.write(report(results, args.stop_c, args.hits, args.tick_s, ceiling) + "\n")
+    return EXIT_OK
 
 
 def _out(data):
@@ -255,6 +280,8 @@ def main(argv=None):
     """Entry point for the heatguard command."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    if args.cmd == "replay":
+        return cmd_replay(args)  # no machine, no settings: traces only
     if args.cmd == "show":
         logging.getLogger("heatguard").setLevel(logging.WARNING)  # a clean screen, from the very start
     overrides = list(args.set)

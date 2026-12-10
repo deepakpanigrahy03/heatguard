@@ -181,6 +181,8 @@ def validate(s):
     _check_numbers(s)
     # Start must sit at or below resume, and resume below stop; otherwise the watchdog
     # could restart work at a temperature that already counts as too hot.
+    if s["hard_ceiling_c"] is not None and not s["hard_ceiling_c"] > s["stop_c"]:
+        raise SettingsError("need hard_ceiling_c > stop_c (the ceiling stops at once, above the held stop level)")
     if s["start_mode"] == "fixed" and not s["start_max_c"] <= s["resume_max_c"] < s["stop_c"]:
         raise SettingsError("need start_max_c <= resume_max_c < stop_c")
     if s["start_mode"] == "floor" and not (s["resume_max_c"] < s["stop_c"] and s["start_cap_c"] < s["stop_c"]

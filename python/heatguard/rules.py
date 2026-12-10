@@ -36,18 +36,50 @@ class HoldTimer(object):
 
 
 class StopCounter(object):
-    """Counts consecutive readings at or above the stop level."""
+    """The stop rule: time held at or above the stop level, and a hard ceiling.
 
-    def __init__(self, stop_c, hits):
-        # type: (float, int) -> None
-        """stop_c and hits from settings."""
-        self.stop_c, self.hits, self.count = stop_c, hits, 0
+    Fires when a reading reaches the hard ceiling (at once, no hold), or when readings at or
+    above the stop level have lasted hold_s = (hits - 1) * tick_s by the clock. A missing
+    reading neither resets nor counts (a gap must not hide heat: Dec 5, 01:46, a missing row
+    broke a count of consecutive rows); a reading below the stop level resets. A long run of
+    missing readings is the sensor-loss rule's job.
+    """
 
-    def update(self, hottest_c):
-        # type: (Optional[float]) -> bool
-        """True when the stop rule fires; a missing value is not a hot value."""
-        self.count = self.count + 1 if hottest_c is not None and hottest_c >= self.stop_c else 0
-        return self.count >= self.hits
+    def __init__(self, stop_c, hits, tick_s=1.0, ceiling_c=None):
+        # type: (float, int, float, Optional[float]) -> None
+        """stop_c, hits, tick_s and hard_ceiling_c from settings."""
+        self.stop_c, self.hits, self.ceiling_c = stop_c, hits, ceiling_c
+        self.hold_s = max(0.0, (hits - 1) * tick_s)
+        self.since, self.count, self.fired_by = None, 0, None  # type: Optional[float], int, Optional[str]
+
+    def reset(self):
+        # type: () -> None
+        """Forget the hold (at every start and restart)."""
+        self.since, self.count, self.fired_by = None, 0, None
+
+    def held_s(self, now):
+        # type: (float) -> float
+        """Seconds since the first reading of the current run at or above the stop level."""
+        return 0.0 if self.since is None else now - self.since
+
+    def update(self, hottest_c, now=0.0):
+        # type: (Optional[float], float) -> bool
+        """True when the rule fires; fired_by says "ceiling" or "hold"."""
+        if hottest_c is None:
+            return False  # unknown: keep the hold as it is
+        if self.ceiling_c is not None and hottest_c >= self.ceiling_c:
+            self.fired_by = "ceiling"
+            return True
+        if hottest_c < self.stop_c:
+            self.since, self.count = None, 0
+            return False
+        if self.since is None:
+            self.since = now
+        self.count += 1
+        if self.held_s(now) >= self.hold_s - 1e-6:
+            self.fired_by = "hold"
+            return True
+        return False
 
 
 class SensorMonitor(object):

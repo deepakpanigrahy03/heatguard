@@ -39,7 +39,8 @@ One JSON object per line. Lines are appended and flushed at once and never rewri
 | `watchdog_started` / `record_started` | start | `heatguard_version`, `platform`; command or out_dir; `record_started` also carries the guarded set (see `sensors_guarded`) |
 | `sensors_guarded` | first watchdog read | `deciding` [sensor, group, label, value_c], `deciding_points`, `components` [sensor, value_c, limit_c, limit_source max/crit, action stop/record], `recorded_only` [sensor, why], `missing_expected_zones` |
 | `transition` | every state change | `from_state`, `to_state`, `reason`. States: WAIT_START, RUNNING, STOPPING, VERIFY_IDLE, COOLING, PAUSED_ALERT, CANCELLED, DONE |
-| `stop_rule` / `rate_rule` / `prochot_stop` / `component_limit` | what started a stop | the deciding `sensor`, `label`, `value_c`; levels |
+| `stop_rule` / `rate_rule` / `prochot_stop` / `component_limit` | what started a stop | the deciding `sensor`, `label`, `value_c`; levels; `stop_rule` has `rule`: `hold` (held at or above the stop level) or `ceiling` (the hard ceiling, at once) (0.4.0) |
+| `over_stop_level` | every reading at or above the stop level while work runs (0.4.0) | `held_s` (time since the first such reading; a missing reading does not reset it), `count`, `hold_s`, deciding sensor |
 | `start_rule_met` / `resume_rule_met` | start or resume allowed | level, deciding sensor |
 | `floor_measured` | loaded-idle floor | `outcome` ok / too_high / not_stable, values |
 | `idle_result` | after a stop | `verified` true/false, `note` |

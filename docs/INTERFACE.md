@@ -81,7 +81,7 @@ One row per tick (`tick_s`, default 1 s). The header row is the authority on whi
 
 ## run_result.json (heatguard run, from 0.4.0)
 
-Written when a run ends by itself (not on cancel): `ended_by` (`workload_done`, `workload_failed`, `heat_stop`, `heat_stop_idle_unverified`, `sensor_loss`, `memory_low`), `exit_code` (what `heatguard run` returned: the command's own code, or 77 heat stop, 78 sensor loss, 79 heat stop with idle unverified, 80 memory low), `workload_exit_code`, `signal` (e.g. `SIGKILL`), `last_lines` (the command's last 20 output lines), `stop_reason` and the deciding sensor for a heat stop, `watchdog_id`, `session_id`, `wall`, `format`. The same fields are in the `run_ended` event. The command's own output is in `workload_output.log` (setting `workload_log`), appended, never overwritten.
+Written when a run ends by itself (not on cancel): `ended_by` (`workload_done`, `workload_failed`, `heat_stop`, `heat_stop_idle_unverified`, `sensor_loss`, `memory_low`, `hard_ceiling`), `exit_code` (what `heatguard run` returned: the command's own code, or 77 heat stop, 78 sensor loss, 79 heat stop with idle unverified, 80 memory low, 81 hard ceiling; 0.4.0.dev7). The file is written atomically (temporary file, flushed to disk, renamed), so a reader never sees half a result, `workload_exit_code`, `signal` (e.g. `SIGKILL`), `last_lines` (the command's last 20 output lines), `stop_reason` and the deciding sensor for a heat stop, `watchdog_id`, `session_id`, `wall`, `format`. The same fields are in the `run_ended` event. The command's own output is in `workload_output.log` (setting `workload_log`), appended, never overwritten.
 
 ## live.json and heatguard.api (any program, from 0.4.0.dev4)
 
@@ -92,9 +92,13 @@ Any program can read it without importing heatguard, or use the Python interface
 ```python
 from heatguard import api
 view = api.live_status()            # freshest view with "age_s" and "fresh" (False when older than 5 s); None if absent
-api.wait_until_cool(max_c=58, hold_s=30)
+api.wait_until_cool(max_c=58, hold_s=30)   # blocks; also timeout_s=...; returns {"cool", "waited_s", "hottest_c", ...}
+api.hottest_now()                   # one reading now, with or without a run: {"hottest_c", "sensor", "wall"} (0.4.0.dev7)
+api.memory_check(weights_gb=60, engine_fraction=0.8)   # would a model server fit? (0.4.0.dev6)
 api.estimate(gpu_w=40, cpu_w=12)    # {"settled_c", "safe", "margin_c", "stop_c", "formula", ...}
 ```
+
+**Stability:** from 0.4.0.dev7 these functions, their arguments and the fields they return only gain new fields within 0.4; nothing is renamed or removed. `live.json` carries `wall` (the reading's time, Unix seconds): its age is now minus `wall`, and `api.live_status()` returns it as `age_s` with `fresh`.
 
 Command line: `heatguard live` (exit 0 fresh, 1 stale or absent), `heatguard wait-cool`, `heatguard estimate --gpu-w W --cpu-w W [--margin-c C]` (exit 0 safe, 1 too hot, 2 no formula for this platform). The estimate is where an average power settles: `a + R_gpu x GPU W + R_cpu x CPU W`, safe when that plus the margin (default 6 C) stays below `stop_c`. Only GB10 has a fitted formula (setting `forecast`, from `analysis/fit_heat_formula.py`).
 

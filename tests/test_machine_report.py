@@ -158,3 +158,23 @@ def test_report_counts_stops_and_paused_time(tmp_path):
     rep = report.build(summary)
     assert rep["stops"] == 1 and rep["paused_s"] == 60.0 and rep["hottest_sensor"] == "zone0"
     assert [e["event"] for e in rep["timeline"]][:3] == ["transition", "gpu_slowdown_started", "stop_rule"]
+
+
+def test_hard_ceiling_has_its_own_exit_code_in_return_mode(tmp_path):
+    from heatguard.watchdog import EXIT_HARD_CEILING
+    rig = _rig(tmp_path, after_heat_stop="return", start_gate=False, hard_ceiling_c=95.0, test_mode=True)
+    rig.dog.start()
+    rig.until(State.RUNNING)
+    rig.sensors.temp_c = 95.5
+    rig.until(State.DONE, limit=60)
+    assert rig.dog.ended_by == "hard_ceiling" and rig.dog.exit_code == EXIT_HARD_CEILING
+    with open(rig.dog.paths["result"]) as f:
+        result = json.load(f)
+    assert result["ended_by"] == "hard_ceiling" and result["exit_code"] == 81
+
+
+def test_hottest_now_works_without_a_run(tmp_path):
+    from conftest import make_settings
+    s = make_settings(tmp_path, sensor_source_options={"temp_c": 61.237})
+    now = api.hottest_now(s)
+    assert now["hottest_c"] == 61.24 and now["sensor"] == "fake0"

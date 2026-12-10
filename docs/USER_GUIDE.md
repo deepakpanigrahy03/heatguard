@@ -119,6 +119,7 @@ echo $?                                               # why it ended: see the ta
 | 78 | heatguard stopped the command because no sensor could be read for `sensor_loss_s` |
 | 79 | heatguard stopped the command for heat, but could not confirm the machine went idle: do not start new work yet |
 | 80 | heatguard stopped the command because free memory stayed below `memory_floor_gb` (0.4.0.dev6) |
+| 81 | heatguard stopped the command because one reading reached the hard ceiling (`hard_ceiling_c`, 95 C on GB10); treat it as more serious than 77 (0.4.0.dev7) |
 | 2 | refused to start (settings, platform, lock) |
 | 3 | cancelled (Ctrl+C, SIGTERM, `heatguard cancel`) |
 

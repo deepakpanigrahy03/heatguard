@@ -35,7 +35,7 @@ def wait_until_cool(sensors, clock, max_c, hold_s, timeout_s=None, tick_s=1.0, l
         except Exception as e:  # unreadable is not cool
             logger.warning("sensor read failed: %s", e)
             h = None
-        value = h.temp_c if h is not None else None
+        value = round(h.temp_c, 2) if h is not None else None
         if hold.update(value is not None and value <= max_c, now):
             return {"cool": True, "waited_s": round(now - begin, 1), "hottest_c": value,
                     "sensor": h.sensor, "reason": "held at or below %.1f C for %.0f s" % (max_c, hold_s)}

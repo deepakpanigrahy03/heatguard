@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0.dev7 (2026-12-10): for callers (A-LEMS 46.12)
+
+- The hard ceiling has its own exit code in return mode: 81, `ended_by: "hard_ceiling"` (before: 77 with `stop_reason: "hard_ceiling"`).
+- `api.hottest_now()`: one reading with the watchdog's sensors and rule, at any time, with or without a run.
+- The `api` functions and their fields are stable within 0.4 from this version (fields may be added, never renamed or removed).
+- Temperatures in logs, reports and wait-cool are rounded to 0.01 C.
+
 ## 0.4.0.dev6 (2026-12-10): the rest of the improvement spec (items 4 to 8, 11, 12)
 
 - Item 11: within 10 C of the stop level readings come every 0.25 s instead of every second (`fast_tick_s`, `fast_within_c`), in `run` and `record`.

@@ -99,7 +99,8 @@ class SignalRecorder(object):
             return
         self._last_log = now
         logger.info("recording: %d rows, hottest %s C (%s), firmware PROCHOT flag %s, files in %s", self.ticks,
-                    decider["value_c"], decider["sensor"], 1 if self.signals.prochot_on else 0, self.out_dir)
+                    None if decider["value_c"] is None else round(decider["value_c"], 2), decider["sensor"],
+                    1 if self.signals.prochot_on else 0, self.out_dir)
 
     def run(self, duration_s=None):
         # type: (Optional[float]) -> int

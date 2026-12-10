@@ -104,7 +104,8 @@ def build(summary, tick_s=1.0):
         timeline.append({"wall": e["wall"], "event": e["kind"], **detail})
     return {
         "hours_watched": round((end_wall - begin) / 3600.0, 3) if begin and end_wall else 0.0,
-        "hottest_c": summary.get("hottest_peak_c"), "hottest_sensor": hottest_sensor,
+        "hottest_c": None if summary.get("hottest_peak_c") is None else round(summary["hottest_peak_c"], 2),
+        "hottest_sensor": hottest_sensor,
         "stops": sum(1 for e in events if e["kind"] == "transition" and e.get("to_state") == "STOPPING"),
         "paused_s": _paused_s(events, end_wall),
         "near_stop_warnings": kinds.get("near_stop_level", 0), "forecast_alarms": kinds.get("forecast_alarm", 0),

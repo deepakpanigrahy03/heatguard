@@ -55,6 +55,24 @@ def live_status(settings=None, max_age_s=5.0):
     return best
 
 
+def hottest_now(settings=None):
+    # type: (Optional[Dict[str, Any]]) -> Dict[str, Any]
+    """One reading now, with the same sensors and "hottest valid sensor" rule as the watchdog.
+
+    Works at any time, with or without a heatguard run. {"hottest_c", "sensor", "wall"};
+    hottest_c is None when no sensor can be read (treat that as not cool).
+    """
+    from heatguard.parts import build_sensors
+    sensors, _ = build_sensors(_settings(settings))
+    try:
+        sensors.read()
+        h = sensors.hottest()
+    except Exception:
+        h = None
+    return {"hottest_c": None if h is None else round(h.temp_c, 2), "sensor": None if h is None else h.sensor,
+            "wall": round(time.time(), 3)}
+
+
 def wait_until_cool(max_c, hold_s, timeout_s=None, settings=None):
     # type: (float, float, Optional[float], Optional[Dict[str, Any]]) -> Dict[str, Any]
     """Block until the hottest sensor is <= max_c for hold_s s; see heatguard.cool."""

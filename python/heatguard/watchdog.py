@@ -54,7 +54,7 @@ def file_paths(settings):
 
 # Why a run ended, and the exit code `heatguard run` returns for it (docs/INTERFACE.md).
 # A workload that ends by itself returns its own code; run_result.json is authoritative.
-EXIT_HEAT_STOP, EXIT_SENSOR_LOSS, EXIT_HEAT_STOP_UNVERIFIED, EXIT_MEMORY_LOW = 77, 78, 79, 80
+EXIT_HEAT_STOP, EXIT_SENSOR_LOSS, EXIT_HEAT_STOP_UNVERIFIED, EXIT_MEMORY_LOW, EXIT_HARD_CEILING = 77, 78, 79, 80, 81
 HEAT_REASONS = ("over_temperature", "hard_ceiling", "rate_of_rise", "component_limit", "prochot")
 
 
@@ -593,6 +593,9 @@ class Watchdog(object):
                       available_gb=self.machine_last.get("mem_available_gb"), floor_gb=self.s["memory_floor_gb"])
         elif self.pause_after_stop:
             self._pause(self.last_stop_reason or "paused")
+        elif returning and self.last_stop_reason == "hard_ceiling":  # its own code: the caller should not just retry
+            self._end("hard_ceiling", EXIT_HARD_CEILING, stop_reason="hard_ceiling", idle_verified=result.verified,
+                      **self._decider())
         elif returning and self.last_stop_reason in HEAT_REASONS:  # the caller cools, gates and restarts
             ok = result.verified or bool(self.s["test_mode"])
             self._end("heat_stop" if ok else "heat_stop_idle_unverified",

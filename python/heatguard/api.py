@@ -55,6 +55,31 @@ def live_status(settings=None, max_age_s=5.0):
     return best
 
 
+LEVEL_KEYS = ("stop_c", "stop_hits", "hard_ceiling_c", "warn_margin_c", "start_mode", "start_max_c", "start_cap_c",
+              "resume_max_c", "tick_s")
+
+
+def levels(settings=None):
+    # type: (Optional[Dict[str, Any]]) -> Dict[str, Any]
+    """This machine's safety levels and where each comes from, at any time (no run needed).
+
+    {"platform", "stop_c", "warn_c", "hard_ceiling_c", "start_cap_c", ..., "provenance": {key: source}}.
+    start_cap_c is the hottest start heatguard itself would allow (fixed mode: start_max_c);
+    a caller may use a stricter start gate, never a looser one. On x86 the levels come from the
+    CPU's own published limit when it can be read.
+    """
+    s = _settings(settings)
+    out = {k: s.get(k) for k in LEVEL_KEYS}
+    out["warn_c"] = None if s.get("stop_c") is None or s.get("warn_margin_c") is None \
+        else round(s["stop_c"] - s["warn_margin_c"], 2)
+    if out["start_mode"] == "fixed":
+        out["start_cap_c"] = s.get("start_max_c")
+    out["platform"] = (s.get("_profile") or {}).get("platform")
+    prov = s.get("_provenance") or {}
+    out["provenance"] = {k: prov.get(k, "default") for k in LEVEL_KEYS if k in prov or s.get(k) is not None}
+    return out
+
+
 def hottest_now(settings=None):
     # type: (Optional[Dict[str, Any]]) -> Dict[str, Any]
     """One reading now, with the same sensors and "hottest valid sensor" rule as the watchdog.

@@ -93,6 +93,7 @@ Any program can read it without importing heatguard, or use the Python interface
 from heatguard import api
 view = api.live_status()            # freshest view with "age_s" and "fresh" (False when older than 5 s); None if absent
 api.wait_until_cool(max_c=58, hold_s=30)   # blocks; also timeout_s=...; returns {"cool", "waited_s", "hottest_c", ...}
+api.levels()                        # this machine's stop_c, warn_c, hard_ceiling_c, start_cap_c and their source (0.4.0.dev9)
 api.hottest_now()                   # one reading now, with or without a run: {"hottest_c", "sensor", "wall"} (0.4.0.dev7)
 api.memory_check(weights_gb=60, engine_fraction=0.8)   # would a model server fit? (0.4.0.dev6)
 api.estimate(gpu_w=40, cpu_w=12)    # {"settled_c", "safe", "margin_c", "stop_c", "formula", ...}

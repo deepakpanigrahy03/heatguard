@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0.dev9 (2026-12-10)
+
+- `api.levels()` and `heatguard levels`: this machine's stop, warning, ceiling and start levels with the source of each, at any time, so a caller logs the limits that applied instead of fixing numbers itself.
+
 ## 0.4.0.dev8 (2026-12-10)
 
 - Fans, CPU throttle counters and memory are read at most once per second (real time): on the Mac each read starts `vm_stat`, and per-tick reads made the test suite take 3.5 minutes on the ThinkPad and the Mac. The memory floor still checks every second.

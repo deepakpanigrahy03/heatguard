@@ -132,3 +132,12 @@ def test_cli_estimate_and_live(tmp_path, capsys):
     assert cmd_estimate(s, 50.0, 15.0, None) == 1
     assert cmd_estimate(settings(), 20.0, 5.0, None) == 2
     assert cmd_live(s, 5.0) == 1  # nothing written yet
+
+
+def test_levels_report_the_machine_values_and_their_source(tmp_path):
+    from conftest import make_settings
+    s = make_settings(tmp_path, hard_ceiling_c=95.0)
+    lv = api.levels(s)
+    assert lv["stop_c"] == 92.0 and lv["warn_c"] == 89.0 and lv["hard_ceiling_c"] == 95.0
+    assert lv["start_cap_c"] == 53.0  # fixed mode: the start level is the cap
+    assert "stop_c" in lv["provenance"]

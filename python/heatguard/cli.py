@@ -14,6 +14,7 @@
   heatguard estimate --gpu-w W --cpu-w W    where this average power settles, and whether it is safe
   heatguard mem-check --weights-gb G [--reserve-gb R | --engine-fraction F]  would a model server fit?
   heatguard report SUMMARY_JSON             print a session report again
+  heatguard levels                          this machine's stop, warning, ceiling and start levels, and their source
 """
 
 import argparse
@@ -52,7 +53,7 @@ def _parser():
     p = argparse.ArgumentParser(prog="heatguard", description="Thermal watchdog for long workloads.")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("run", "status", "resume", "cancel", "probe", "baseline", "show", "record", "wait-cool",
-                 "live", "estimate", "mem-check"):
+                 "live", "estimate", "mem-check", "levels"):
         sp = sub.add_parser(name)
         sp.add_argument("--settings", help="settings file (JSON or YAML)")
         sp.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -383,7 +384,7 @@ def main(argv=None):
     overrides = list(args.set)
     named = any(o.startswith(("platform=", "sensor_source=")) for o in overrides)
     if args.cmd in ("show", "probe", "record", "run", "baseline", "status", "resume", "cancel", "wait-cool",
-                    "live", "estimate", "mem-check") \
+                    "live", "estimate", "mem-check", "levels") \
             and not args.settings \
             and not named:
         overrides.insert(0, 'platform="auto"')  # reading needs no settings: recognise the machine
@@ -407,6 +408,10 @@ def main(argv=None):
             return cmd_live(settings, args.max_age)
         if args.cmd == "estimate":
             return cmd_estimate(settings, args.gpu_w, args.cpu_w, args.margin_c)
+        if args.cmd == "levels":
+            from heatguard.api import levels
+            _out(levels(settings))
+            return EXIT_OK
         if args.cmd == "mem-check":
             return cmd_mem_check(settings, args.weights_gb, args.reserve_gb, args.engine_fraction)
         if args.cmd == "record":

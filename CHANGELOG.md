@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0.dev14 (2026-12-10)
+
+- Test matrix: the matrix check passed 72 of 72 on the GN100, DGX Spark, ThinkPad 20TD and Mac mini M4 (dev13); every box it covers is filled; what is left needs a model server or a hand-made systemd service, and says so.
+- `live.json` temperatures rounded to 0.01 C.
+
 ## 0.4.0.dev13 (2026-12-10): two bugs found by the matrix check on the GN100
 
 - A command that finished before its systemd scope reported ready (12 ms on the GN100) was taken as a failed launch and the guard paused. It now counts as started, and its own exit code is handed back.

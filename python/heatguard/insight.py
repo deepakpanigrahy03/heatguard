@@ -58,7 +58,7 @@ class Insight(object):
         """One reading: events when due, then live.json. Never raises."""
         self.machine = machine or {}
         try:
-            value = hottest.temp_c if hottest is not None else None
+            value = round(hottest.temp_c, 2) if hottest is not None and hottest.temp_c is not None else None
             self._power(wall, gpu, extras)
             self._near(wall, state, hottest, value)
             self._forecast(wall, state, hottest, value)
